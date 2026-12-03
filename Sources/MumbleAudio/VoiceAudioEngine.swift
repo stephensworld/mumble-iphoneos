@@ -331,6 +331,13 @@ public actor VoiceAudioEngine {
 
     private func setUpCapture() throws {
         guard let handler = captureHandler else { return }
+        // Nie zwei Abnehmer gleichzeitig: Reste einer früheren Einrichtung
+        // entfernen.
+        stopCaptureInternal(notify: false)
+        if let sinkNode {
+            engine.detach(sinkNode)
+            self.sinkNode = nil
+        }
         let input = engine.inputNode
         if options.voiceProcessing {
             // Muss vor dem Start geschehen; schaltet auch den Ausgang auf
@@ -374,8 +381,15 @@ public actor VoiceAudioEngine {
     private func schedule(_ frame: DecodedVoiceFrame) {
         guard !frame.samples.isEmpty, !interrupted else { return }
         if !engine.isRunning {
-            // Etwa nach einer Unterbrechung: einmal neu starten versuchen.
-            guard (try? startEngine()) != nil else { return }
+            // Angehalten (etwa nach einer Unterbrechung ohne Fortsetzung):
+            // Frame verwerfen. Steht kein Neuaufbau an, die Engine sauber
+            // neu aufbauen – nie nur startEngine(), das bei laufender
+            // Aufnahme einen zweiten Sink anhängen würde. Mindestabstand
+            // und Höchstzahl wie bei Konfigurationsänderungen.
+            guard pendingRebuild == nil, allowAutomaticRebuild() else { return }
+            if isCapturing { captureStopped?() }
+            guard (try? rebuildEngine()) != nil, engine.isRunning else { return }
+            eventContinuation.yield(.rebuilt)
         }
         let player = player(for: frame.session)
         guard player.pending.count < Self.maximumQueuedBuffers else { return }
