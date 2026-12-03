@@ -96,6 +96,25 @@ struct VoiceChannelTests {
         #expect(await iterator.next() == audio)
     }
 
+    @Test func legacyAudioOf24BytesOverUDPIsAudio() async throws {
+        let udp = InMemoryDatagramTransport()
+        let channel = VoiceChannel(datagram: udp)
+        await channel.setFormat(UDPPacketFormat(client: .client, server: MumbleVersion(1, 4, 0)))
+        let server = FakeVoiceServer(format: .legacy)
+        await channel.handleCryptSetup(server.setup)
+        await channel.startUDP()
+
+        let packet = AudioPacket(senderSession: 7, frameNumber: 4, payload: Array(repeating: 0x5A, count: 20))
+        #expect(try server.codec.encode(packet).count == 24)
+        let now = ContinuousClock.now
+        await channel.receiveDatagram(try server.encrypt(.audio(packet)), now: now)
+        var iterator = channel.audio.makeAsyncIterator()
+        #expect(await iterator.next() == packet)
+        #expect(await channel.status().udpPacketsReceived == 1)
+        // Audio ist keine Ping-Antwort: UDP gilt noch nicht als erreichbar.
+        #expect(await channel.path(now: now) == .tunnel)
+    }
+
     @Test func requestsResyncAfterRepeatedFailures() async throws {
         let udp = InMemoryDatagramTransport()
         let channel = VoiceChannel(datagram: udp)

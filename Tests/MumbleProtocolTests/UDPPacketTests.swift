@@ -136,15 +136,41 @@ struct UDPPacketTests {
             let request = UDPPing(timestamp: 1000, requestExtendedInformation: true)
             let clientCodec = UDPPacketCodec(format: format, role: .client)
             let serverCodec = UDPPacketCodec(format: format, role: .server)
-            #expect(serverCodec.decode(try clientCodec.encode(request)) == .ping(request))
+            #expect(serverCodec.decode(try clientCodec.encode(request), unencrypted: true) == .ping(request))
 
             var reply = UDPPing(timestamp: 1000)
             reply.serverVersion = MumbleVersion(1, 4, 0)
             reply.userCount = 3
             reply.maxUserCount = 100
             reply.maxBandwidthPerUser = 72000
-            #expect(clientCodec.decode(try serverCodec.encode(reply)) == .ping(reply), "\(format)")
+            #expect(clientCodec.decode(try serverCodec.encode(reply), unencrypted: true) == .ping(reply),
+                    "\(format)")
         }
+    }
+
+    @Test func legacyAudioOf24BytesIsNotAnExtendedPing() throws {
+        // Opus-Paket im alten Format, das zufällig 24 Byte lang ist.
+        let packet = AudioPacket(senderSession: 7, frameNumber: 4, payload: Array(repeating: 0x5A, count: 20))
+        let server = UDPPacketCodec(format: .legacy, role: .server)
+        let client = UDPPacketCodec(format: .legacy, role: .client)
+        let bytes = try server.encode(packet)
+        #expect(bytes.count == 24)
+        // Verschlüsselt und im Tunnel: Audio.
+        #expect(client.decode(bytes) == .audio(packet))
+        // Unverschlüsselt kann es nur eine Ping-Antwort sein.
+        guard case .ping? = client.decode(bytes, unencrypted: true) else {
+            Issue.record("unverschlüsselt erwartet: erweiterter Ping")
+            return
+        }
+        // Erweiterte Pings gelten verschlüsselt nicht.
+        var reply = UDPPing(timestamp: 1000)
+        reply.serverVersion = MumbleVersion(1, 4, 0)
+        reply.userCount = 3
+        reply.maxUserCount = 100
+        reply.maxBandwidthPerUser = 72000
+        let legacyReply = try server.encode(reply)
+        #expect(legacyReply.count == 24)
+        #expect(client.decode(legacyReply) != .ping(reply))
     }
 
     @Test func invalidPacketsAreRejected() {

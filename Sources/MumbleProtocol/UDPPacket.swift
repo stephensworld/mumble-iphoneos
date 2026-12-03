@@ -250,7 +250,12 @@ public struct UDPPacketCodec: Sendable {
     // MARK: Dekodieren
 
     /// Dekodiert ein entschlüsseltes Paket; `nil` bei ungültigem Inhalt.
-    public func decode(_ bytes: [UInt8]) -> UDPMessage? {
+    ///
+    /// - Parameter unencrypted: `true` nur für unverschlüsselte Datagramme.
+    ///   Erweiterte Pings im alten Format (12 bzw. 24 Byte ohne Kopfbyte)
+    ///   gibt es nur dort; verschlüsselt oder im Tunnel wäre ein Paket dieser
+    ///   Länge sonst nicht von Audio zu unterscheiden.
+    public func decode(_ bytes: [UInt8], unencrypted: Bool = false) -> UDPMessage? {
         guard bytes.count > 1 else { return nil }
         let header = bytes[0]
         switch format {
@@ -266,7 +271,8 @@ public struct UDPPacketCodec: Sendable {
                 return decodeProtobufPing(bytes[1...])
             }
             // Erweiterte Pings im alten Format haben kein Kopfbyte.
-            if bytes.count == 12 || bytes.count == 24, let ping = decodeLegacyExtendedPing(bytes) {
+            if unencrypted, bytes.count == 12 || bytes.count == 24,
+               let ping = decodeLegacyExtendedPing(bytes) {
                 return .ping(ping)
             }
             let type = (header >> 5) & 0x7
