@@ -21,7 +21,8 @@ import os
 /// `MumbleClient.processMicrophone(_:)`.
 ///
 /// Audio-Session (iOS): nur Wiedergabe `.playback`; mit Aufnahme
-/// `.playAndRecord` im Modus `.voiceChat` mit Bluetooth (HFP und A2DP) und
+/// `.playAndRecord` im Modus `.voiceChat` mit Bluetooth (HFP über
+/// `.allowBluetoothHFP` bzw. vor iOS 18 `.allowBluetooth`, dazu A2DP) und
 /// Lautsprecher als Standard. Unterbrechungen (Anruf, Siri) beenden die
 /// Aufnahme und melden das über `events`; danach startet die Engine neu,
 /// wenn das System es erlaubt. Routen- und Formatwechsel bauen die Engine
@@ -267,7 +268,7 @@ public actor VoiceAudioEngine {
         let session = AVAudioSession.sharedInstance()
         if isCapturing {
             // HFP für Headsets mit Mikrofon, A2DP für reine Wiedergabe.
-            var options: AVAudioSession.CategoryOptions = [.allowBluetooth, .allowBluetoothA2DP]
+            var options: AVAudioSession.CategoryOptions = [Self.bluetoothHFP, .allowBluetoothA2DP]
             if self.options.preferSpeaker { options.insert(.defaultToSpeaker) }
             try session.setCategory(.playAndRecord, mode: .voiceChat, options: options)
         } else {
@@ -278,6 +279,20 @@ public actor VoiceAudioEngine {
         try session.setActive(true)
 #endif
     }
+
+#if os(iOS)
+    /// Bluetooth-Headsets mit Mikrofon (HFP). Ab iOS 18 unter dem neuen
+    /// Namen `.allowBluetoothHFP`; `.allowBluetooth` ist abgekündigt.
+    private static var bluetoothHFP: AVAudioSession.CategoryOptions {
+#if compiler(>=6.2)
+        // Den neuen Namen kennt erst das SDK von Xcode 26.
+        if #available(iOS 18.0, *) { return .allowBluetoothHFP }
+#endif
+        // iOS 17: derselbe Wert wie `.allowBluetooth` (0x4), ohne Warnung
+        // wegen der Abkündigung.
+        return AVAudioSession.CategoryOptions(rawValue: 0x4)
+    }
+#endif
 
     private func startEngine() throws {
         setupGuard.begin()
