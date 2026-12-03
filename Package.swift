@@ -22,8 +22,9 @@ let package = Package(
     ],
     dependencies: [
         .package(url: "https://github.com/apple/swift-protobuf.git", from: "1.42.0"),
-        // Nur unter Linux gebraucht: AES-Blockfunktion für OCB2. Auf Apple-
-        // Plattformen übernimmt CommonCrypto.
+        // Nur unter Linux gebraucht: AES-Blockfunktion für OCB2 und Hashes für
+        // Zertifikat-Fingerabdrücke. Auf Apple-Plattformen übernehmen
+        // CommonCrypto und CryptoKit.
         .package(url: "https://github.com/apple/swift-crypto.git", from: "5.0.0"),
     ],
     targets: [
@@ -75,9 +76,13 @@ let package = Package(
             dependencies: ["COpus", "MumbleProtocol"]
         ),
         // Transport-Abstraktion, Network.framework-Implementierung (nur Apple).
+        // Fingerabdrücke über CryptoKit, unter Linux über swift-crypto.
         .target(
             name: "MumbleTransport",
-            dependencies: ["MumbleProtocol", "MumbleProto"]
+            dependencies: [
+                "MumbleProtocol", "MumbleProto",
+                .product(name: "Crypto", package: "swift-crypto", condition: .when(platforms: [.linux])),
+            ]
         ),
         // Fassade für die App: Control-Kanal, Sprachkanal (UDP/Tunnel),
         // Zustand und Empfang zusammengeführt.

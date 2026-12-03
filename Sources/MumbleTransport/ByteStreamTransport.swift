@@ -20,6 +20,14 @@ public protocol ByteStreamTransport: Sendable {
 
     /// Schließt die Verbindung. Mehrfaches Aufrufen ist erlaubt.
     func close() async
+
+    /// Vom Server vorgelegte Zertifikatskette, sobald bekannt; nil bei
+    /// Transporten ohne TLS-Prüfung.
+    var serverCertificate: ServerCertificateChain? { get }
+}
+
+extension ByteStreamTransport {
+    public var serverCertificate: ServerCertificateChain? { nil }
 }
 
 /// Fehler auf Transportebene.
@@ -28,5 +36,20 @@ public enum TransportError: Error, Sendable, Equatable {
     case alreadyConnected
     case closed
     case connectionFailed(String)
-    case serverCertificateRejected
+    /// Die Vertrauensrichtlinie hat das Zertifikat abgelehnt;
+    /// `fingerprint` ist der SHA-256 des Server-Zertifikats.
+    case serverCertificateRejected(fingerprint: String)
+}
+
+extension TransportError: CustomStringConvertible {
+    public var description: String {
+        switch self {
+        case .notConnected: "nicht verbunden"
+        case .alreadyConnected: "bereits verbunden"
+        case .closed: "Verbindung geschlossen"
+        case .connectionFailed(let reason): "Verbindung fehlgeschlagen: \(reason)"
+        case .serverCertificateRejected(let fingerprint):
+            "Serverzertifikat nicht vertraut (SHA-256 \(fingerprint.isEmpty ? "unbekannt" : fingerprint))"
+        }
+    }
 }
