@@ -16,9 +16,13 @@ let package = Package(
         .library(name: "MumbleProtocol", targets: ["MumbleProtocol"]),
         .library(name: "MumbleModel", targets: ["MumbleModel"]),
         .library(name: "MumbleTransport", targets: ["MumbleTransport"]),
+        .library(name: "MumbleCrypto", targets: ["MumbleCrypto"]),
     ],
     dependencies: [
         .package(url: "https://github.com/apple/swift-protobuf.git", from: "1.42.0"),
+        // Nur unter Linux gebraucht: AES-Blockfunktion für OCB2. Auf Apple-
+        // Plattformen übernimmt CommonCrypto.
+        .package(url: "https://github.com/apple/swift-crypto.git", from: "5.0.0"),
     ],
     targets: [
         // Aus Proto/*.proto erzeugter Code (Scripts/generate-proto.sh).
@@ -54,6 +58,14 @@ let package = Package(
                 .define("PACKAGE_VERSION", to: "\"1.6.1\""),
             ]
         ),
+        // OCB2-AES128 (CryptState) für den Sprachkanal.
+        .target(
+            name: "MumbleCrypto",
+            dependencies: [
+                .product(name: "Crypto", package: "swift-crypto", condition: .when(platforms: [.linux])),
+                .product(name: "CryptoExtras", package: "swift-crypto", condition: .when(platforms: [.linux])),
+            ]
+        ),
         // Transport-Abstraktion, Network.framework-Implementierung (nur Apple).
         .target(
             name: "MumbleTransport",
@@ -62,7 +74,7 @@ let package = Package(
         // Sammelmodul für die App.
         .target(
             name: "MumbleKit",
-            dependencies: ["MumbleProto", "MumbleProtocol", "MumbleModel", "MumbleTransport"]
+            dependencies: ["MumbleProto", "MumbleProtocol", "MumbleModel", "MumbleTransport", "MumbleCrypto"]
         ),
         .testTarget(
             name: "MumbleProtocolTests",
@@ -75,6 +87,10 @@ let package = Package(
         .testTarget(
             name: "MumbleTransportTests",
             dependencies: ["MumbleTransport", "MumbleProtocol", "MumbleModel", "MumbleProto"]
+        ),
+        .testTarget(
+            name: "MumbleCryptoTests",
+            dependencies: ["MumbleCrypto"]
         ),
         .testTarget(
             name: "IntegrationTests",
