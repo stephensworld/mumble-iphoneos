@@ -1,0 +1,3 @@
+# Wird mit XcodeGen aus project.yml erzeugt.
+MumbleTest.xcodeproj/
+MumbleTest/Info.plist

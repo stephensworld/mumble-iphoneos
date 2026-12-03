@@ -1,0 +1,67 @@
+# Xcode-Projekt der Test-App, erzeugt mit XcodeGen:
+#   cd App && xcodegen generate && open MumbleTest.xcodeproj
+#
+# Bundle-ID und Team hier anpassen (oder nach dem Erzeugen in Xcode unter
+# Signing & Capabilities). DEVELOPMENT_TEAM bleibt leer; in Xcode das
+# eigene Team wählen, sonst lässt sich die App nicht auf das iPhone laden.
+name: MumbleTest
+
+options:
+  bundleIdPrefix: de.dl4ste
+  deploymentTarget:
+    iOS: "17.0"
+  createIntermediateGroups: true
+
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    CODE_SIGN_STYLE: Automatic
+    DEVELOPMENT_TEAM: ""
+    MARKETING_VERSION: "0.2.0"
+    CURRENT_PROJECT_VERSION: "1"
+
+packages:
+  MumbleKitSwift:
+    path: ..
+
+targets:
+  MumbleTest:
+    type: application
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: MumbleTest
+    dependencies:
+      - package: MumbleKitSwift
+        product: MumbleKit
+    info:
+      path: MumbleTest/Info.plist
+      properties:
+        CFBundleDisplayName: Mumble Test
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen: {}
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        # Sprache weiter hören, wenn die App im Hintergrund ist.
+        UIBackgroundModes:
+          - audio
+        # Für das Senden ab Meilenstein 3; jetzt noch nicht abgefragt.
+        NSMicrophoneUsageDescription: Die App überträgt deine Stimme in den Mumble-Kanal, wenn du sendest.
+        NSLocalNetworkUsageDescription: Die App verbindet sich mit Mumble-Servern, auch im lokalen Netz.
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: de.dl4ste.mumble
+        PRODUCT_NAME: MumbleTest
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SWIFT_STRICT_CONCURRENCY: complete
+        ENABLE_PREVIEWS: YES
