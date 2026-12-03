@@ -1,7 +1,7 @@
-# Test-App auf dem iPhone ausprobieren (Meilenstein 2)
+# Test-App auf dem iPhone ausprobieren (Meilenstein 3)
 
-Die App kann sich verbinden, zeigt Kanäle und Benutzer, wechselt Kanäle
-und spielt Sprache ab. Senden kommt erst in Meilenstein 3.
+Die App kann sich verbinden, zeigt Kanäle und Benutzer, wechselt Kanäle,
+spielt Sprache ab und sendet (Sprechtaste, Sprachaktivierung, dauernd).
 
 Du brauchst: Mac mit Xcode 26 oder neuer, ein iPhone mit iOS 17 oder
 neuer, ein USB-Kabel, einen Mumble-Server (1.5 oder älter) und einen
@@ -77,6 +77,42 @@ Dateien `xcodegen generate` noch einmal ausführen.
    und „spät“ in der Statuszeile notieren.
 7. **Hintergrund:** App in den Hintergrund schicken, Bildschirm sperren:
    Ton sollte weiterlaufen (gründlich getestet wird das in Meilenstein 5).
+
+### Senden (Meilenstein 3)
+
+Beim ersten Verbinden fragt iOS nach dem Mikrofon: erlauben. Unten
+erscheint die Sendeleiste. Im Protokoll stehen „Aufnahme gestartet“ und
+das Mikrofonformat.
+
+1. **Sprechtaste (PTT):** Großen Knopf halten und sprechen. Er wird rot,
+   der eigene Name bekommt das Wellensymbol, der Desktop-Client hört
+   klar. Loslassen beendet sofort (beim Desktop verschwindet das
+   Sprechsymbol ohne Nachlauf).
+2. **Pegel:** Der Balken bewegt sich beim Sprechen. Bleibt er ganz
+   leer: Einstellungen (Schieberegler-Symbol) > „Aufnahme mit geringer
+   Latenz“ aus, neu verbinden, Ergebnis melden.
+3. **Sprachaktivierung („Stimme“):** Sprechen öffnet, Stille schließt nach
+   der Haltezeit. Der Strich im Pegel ist die Schwelle; in den
+   Einstellungen so legen, dass Raumgeräusch darunter bleibt.
+4. **Dauernd:** sendet ununterbrochen.
+5. **Echo:** Lautsprecherbetrieb (ohne Kopfhörer), Desktop spricht:
+   Hört der Desktop-Client sich selbst zurück? Zum Vergleich in den
+   Einstellungen „Echounterdrückung“ aus, neu verbinden.
+6. **Stumm/Taub:** Knöpfe links und rechts. Der Desktop zeigt das
+   Mikrofon- bzw. Lautsprechersymbol; stumm sendet nichts, taub schließt
+   stumm ein und hört nichts. „Taub aus“ stellt den vorherigen Zustand her.
+7. **Bluetooth und Wechsel:** Mit AirPods/Headset sprechen; während des
+   Sprechens Kopfhörer ab- und anstecken. Im Protokoll erscheinen
+   „Audioweg …“ und „Audio-Engine neu aufgebaut“; danach geht Senden und
+   Hören weiter.
+8. **Unterbrechung:** Während der Verbindung anrufen lassen oder Siri
+   starten. Danach sollte „Audio nach Unterbrechung fortgesetzt“ im
+   Protokoll stehen und alles wieder gehen.
+9. **Verzögerung:** Desktop-Client im selben Raum, kurz ins iPhone
+   klatschen und Desktop-Ausgabe zusammen aufnehmen; Abstand der beiden
+   Klatscher (Ziel unter 250 ms).
+10. **Bitrate und Paketlänge** in den Einstellungen ändern (z. B. 24 kbit/s,
+    60 ms): Der Desktop-Client hört weiter ohne Aussetzer.
 
 ## 6. Fehler und Protokolle zurückmelden
 

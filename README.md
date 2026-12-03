@@ -10,10 +10,12 @@ Autor: Stephan Eichmeier, DL4STE
 
 ## Stand
 
-Meilenstein 2: Sprachempfang. Control-Kanal und Server-Zustand (M1),
-dazu OCB2-verschlüsseltes UDP mit Rückfall auf den TCP-Tunnel, beide
-UDP-Paketformate, Opus, Jitterpuffer pro Sprecher und Wiedergabe über
-AVAudioEngine. Senden folgt in Meilenstein 3.
+Meilenstein 3: Senden. Control-Kanal und Server-Zustand (M1),
+Sprachempfang über OCB2-verschlüsseltes UDP mit Rückfall auf den
+TCP-Tunnel, beide UDP-Paketformate, Opus und Jitterpuffer pro Sprecher
+(M2); dazu Aufnahme mit Voice Processing (Echounterdrückung, AGC),
+Opus-Kodierung mit 10 bis 60 ms pro Paket, Sprechtaste,
+Sprachaktivierung und Dauersenden sowie selbst stumm/taub.
 
 ## Aufbau
 
@@ -26,7 +28,7 @@ AVAudioEngine. Senden folgt in Meilenstein 3.
 | `MumbleCrypto` | `CryptState`: OCB2-AES128 mit Nonce-/Resync-Logik und Statistik wie im Desktop-Client; AES über CommonCrypto (Apple) bzw. swift-crypto (Linux) |
 | `MumbleTransport` | Protokoll `ByteStreamTransport`, `ControlConnection` (Framing, Anmeldung, Ping), `InMemoryTransport` für Tests, `NetworkTransport` mit Network.framework (nur Apple-Plattformen); `DatagramTransport` mit `NetworkDatagramTransport` (UDP, nur Apple) und `InMemoryDatagramTransport` |
 | `COpus` | libopus 1.6.1 als C-Target (unveränderte Quellen, Gleitkomma, ohne SIMD/DNN) |
-| `MumbleAudio` | `OpusDecoder`/`OpusEncoder`, `JitterBuffer`, `VoiceReceiver` (Decoder pro Sprecher, 10-ms-Takt, PCM und Sprechstatus als `AsyncStream`), `AudioOutput` mit AVAudioEngine (nur Apple) |
+| `MumbleAudio` | `OpusDecoder`/`OpusEncoder`, `JitterBuffer`, `VoiceReceiver` (Decoder pro Sprecher, 10-ms-Takt, PCM und Sprechstatus als `AsyncStream`), `VoiceActivityDetector`, `VoiceEncoder`/`VoiceTransmitter` (Frames, Pakete, Endmarke, Sendemodi), `VoiceAudioEngine` für Wiedergabe und Aufnahme mit AVAudioEngine (nur Apple) |
 | `MumbleClient` | `VoiceChannel` (CryptSetup, UDP-Ping, Wahl UDP/Tunnel, Resync) und `MumbleClient` als Fassade für die App |
 | `MumbleKit` | Sammelmodul für die App |
 
@@ -48,7 +50,8 @@ Die Integrationstests starten einen lokalen `mumble-server` und laufen
 nur, wenn dieser und `openssl` installiert sind (`apt install
 mumble-server`); sonst werden sie übersprungen. Geprüft werden Anmeldung,
 Kanalbaum und Kanalwechsel sowie Sprache zwischen zwei Clients über UDP
-und, bei gesperrtem UDP, über den TCP-Tunnel. Den Mitschnitt einer Anmeldung für die
+und, bei gesperrtem UDP, über den TCP-Tunnel, auch über den Sendepfad mit
+Sprechtaste (Sinuston, geprüft auf Pegel und Frequenz) und selbst taub. Den Mitschnitt einer Anmeldung für die
 Modelltests erneuern:
 
 ```sh
