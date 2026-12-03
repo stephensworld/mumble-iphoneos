@@ -4,14 +4,16 @@ Protokollkern für einen neuen Mumble-Client für iOS, geschrieben in Swift 6.
 Er ersetzt die Objective-C-Bibliothek MumbleKit der bisherigen App und
 spricht das aktuelle Protokoll von Mumble 1.5. Der Kern ist
 plattformunabhängig und wird unter Linux gebaut und getestet; die
-SwiftUI-App entsteht später auf dem Mac in Xcode (`App/`).
+SwiftUI-Test-App liegt in `App/` (Anleitung: `TESTEN-MAC.md`).
 
 Autor: Stephan Eichmeier, DL4STE
 
 ## Stand
 
-Meilenstein 1, erste Etappe: Control-Kanal und Server-Zustand.
-Sprache (UDP, OCB2, Opus, Audio) folgt in späteren Etappen.
+Meilenstein 2: Sprachempfang. Control-Kanal und Server-Zustand (M1),
+dazu OCB2-verschlüsseltes UDP mit Rückfall auf den TCP-Tunnel, beide
+UDP-Paketformate, Opus, Jitterpuffer pro Sprecher und Wiedergabe über
+AVAudioEngine. Senden folgt in Meilenstein 3.
 
 ## Aufbau
 
@@ -20,7 +22,12 @@ Sprache (UDP, OCB2, Opus, Audio) folgt in späteren Etappen.
 | `MumbleProto` | aus `Proto/Mumble.proto` und `Proto/MumbleUDP.proto` erzeugter swift-protobuf-Code |
 | `MumbleProtocol` | TCP-Framing (6-Byte-Header, Teilpaket-Pufferung), `ControlMessage` für alle 27 Control-Typen, Versionskodierung `version_v1`/`version_v2` |
 | `MumbleModel` | `ServerState` (Kanalbaum, Benutzer, Rechte, Servereinstellungen) als Wertetyp, `actor ServerSession` mit Ereignis- und Schnappschuss-Strömen |
-| `MumbleTransport` | Protokoll `ByteStreamTransport`, `ControlConnection` (Framing, Anmeldung, Ping), `InMemoryTransport` für Tests, `NetworkTransport` mit Network.framework (nur Apple-Plattformen) |
+| `MumbleProtocol` (UDP) | `UDPPacketCodec` für Audio und Ping im Protobuf-Format (ab 1.5) und im alten Format, Auswahl nach ausgehandelter Version |
+| `MumbleCrypto` | `CryptState`: OCB2-AES128 mit Nonce-/Resync-Logik und Statistik wie im Desktop-Client; AES über CommonCrypto (Apple) bzw. swift-crypto (Linux) |
+| `MumbleTransport` | Protokoll `ByteStreamTransport`, `ControlConnection` (Framing, Anmeldung, Ping), `InMemoryTransport` für Tests, `NetworkTransport` mit Network.framework (nur Apple-Plattformen); `DatagramTransport` mit `NetworkDatagramTransport` (UDP, nur Apple) und `InMemoryDatagramTransport` |
+| `COpus` | libopus 1.6.1 als C-Target (unveränderte Quellen, Gleitkomma, ohne SIMD/DNN) |
+| `MumbleAudio` | `OpusDecoder`/`OpusEncoder`, `JitterBuffer`, `VoiceReceiver` (Decoder pro Sprecher, 10-ms-Takt, PCM und Sprechstatus als `AsyncStream`), `AudioOutput` mit AVAudioEngine (nur Apple) |
+| `MumbleClient` | `VoiceChannel` (CryptSetup, UDP-Ping, Wahl UDP/Tunnel, Resync) und `MumbleClient` als Fassade für die App |
 | `MumbleKit` | Sammelmodul für die App |
 
 Mindestversionen: iOS 17, macOS 14. Swift 6 mit strikter Concurrency-Prüfung.
@@ -37,9 +44,11 @@ swift build
 swift test
 ```
 
-Der Integrationstest startet einen lokalen `mumble-server` und läuft nur,
-wenn dieser und `openssl` installiert sind (`apt install mumble-server`);
-sonst wird er übersprungen. Den Mitschnitt einer Anmeldung für die
+Die Integrationstests starten einen lokalen `mumble-server` und laufen
+nur, wenn dieser und `openssl` installiert sind (`apt install
+mumble-server`); sonst werden sie übersprungen. Geprüft werden Anmeldung,
+Kanalbaum und Kanalwechsel sowie Sprache zwischen zwei Clients über UDP
+und, bei gesperrtem UDP, über den TCP-Tunnel. Den Mitschnitt einer Anmeldung für die
 Modelltests erneuern:
 
 ```sh
@@ -49,6 +58,11 @@ MUMBLE_RECORD_LOGIN=/tmp/login.bin swift test --filter IntegrationTests
 **macOS** (Xcode 26): dieselben Befehle im Terminal, oder `Package.swift`
 in Xcode öffnen. Dort wird auch `NetworkTransport` übersetzt; der
 Linux-Integrationstest ist auf macOS abgeschaltet.
+
+**Test-App:** siehe `TESTEN-MAC.md` (XcodeGen, `App/project.yml`).
+
+In Debug-Builds meldet libopus, dass ohne Optimierung übersetzt wird;
+das ist für den Test unkritisch, Release-Builds sind optimiert.
 
 **Protobuf-Code neu erzeugen** (nach Aktualisierung der `.proto`-Dateien,
 benötigt `protoc`):
@@ -61,4 +75,9 @@ Scripts/generate-proto.sh
 
 BSD 3-Clause, siehe `LICENSE`. Die Protokolldefinitionen in `Proto/`
 stammen von den Mumble-Entwicklern (BSD 3-Clause, `Proto/LICENSE.mumble`).
-Abhängigkeit: swift-protobuf (Apache 2.0).
+libopus (BSD 3-Clause, Xiph.Org und weitere) liegt unverändert in
+`Sources/COpus/opus` mit Lizenz in `Sources/COpus/opus/COPYING`.
+`CryptState` überträgt die Logik von `CryptStateOCB2.cpp` des
+Desktop-Clients (BSD 3-Clause, The Mumble Developers); OCB selbst ist
+gemeinfrei. Abhängigkeiten: swift-protobuf (Apache 2.0), unter Linux
+zusätzlich swift-crypto (Apache 2.0).
