@@ -52,9 +52,10 @@ abgeleitet. Für sie gelten zusätzlich die jeweils genannten Hinweise.
    Lopo, Mozilla, Amazon; BSD 3-Clause. Unverändert in
    Sources/COpus/opus, Lizenztext in Sources/COpus/opus/COPYING.
 
-3. Dieses Repository ist aus mumble-iphoneos hervorgegangen
-   (Copyright (C) 2009-2026 The 'Mumble for iOS' Developers, BSD
-   3-Clause). Der Swift-Code ist neu geschrieben.
+3. Mumble for iOS (https://github.com/mumble-voip/mumble-iphoneos)
+   Copyright (C) 2009-2026 The 'Mumble for iOS' Developers, BSD 3-Clause
+   (Text unten). Dieses Repository ist daraus hervorgegangen; der
+   Swift-Code ist neu geschrieben.
 
 Lizenztext von Mumble (aus mumble-voip/mumble, Datei LICENSE):
 
@@ -89,3 +90,39 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 For questions and inquiries about Mumble's license,
 please contact <license@mumble.info>.
+
+-------------------------------------------------------------------------------
+Mumble for iOS
+-------------------------------------------------------------------------------
+
+Lizenztext von Mumble for iOS (aus mumble-voip/mumble-iphoneos, Datei
+LICENSE, unverändert):
+
+ Copyright (C) 2009-2026 The 'Mumble for iOS' Developers
+
+ All rights reserved.
+
+ Redistribution and use in source and binary forms, with or without
+ modification, are permitted provided that the following conditions
+ are met:
+
+ - Redistributions of source code must retain the above copyright notice,
+   this list of conditions and the following disclaimer.
+ - Redistributions in binary form must reproduce the above copyright notice,
+   this list of conditions and the following disclaimer in the documentation
+   and/or other materials provided with the distribution.
+ - Neither the name of the 'Mumble for iOS' Developers nor the names of its
+   contributors may be used to endorse or promote products derived from this
+   software without specific prior written permission.
+
+   THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+   ``AS IS'' AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+   LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+   A PARTICULAR PURPOSE ARE DISCLAIMED.  IN NO EVENT SHALL THE FOUNDATION OR
+   CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
+   EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO,
+   PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
+   PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
+   LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+   NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+   SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
