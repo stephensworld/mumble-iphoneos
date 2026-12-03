@@ -9,8 +9,13 @@
 /// `target` Einheiten, gibt dann je Abruf das fällige Paket heraus und
 /// meldet Lücken als verloren, damit der Decoder sie verschleiert.
 ///
-/// Anpassung: Läuft der Puffer leer, wächst das Ziel um eine Einheit; nach
-/// längerer Zeit ohne Unterlauf schrumpft es wieder.
+/// Anpassung: Läuft der Puffer während der Wiedergabe leer, wächst das Ziel
+/// um eine Einheit; nach längerer Zeit ohne Unterlauf schrumpft es wieder.
+/// Kommt das fehlende Paket während der Verschleierung doch noch, wird es
+/// gespielt statt verworfen: Die Verzögerung wächst um die verschleierte
+/// Zeit (wie die adaptive Verzögerung im Desktop-Client), und ein 20-ms-
+/// Paket, das 10 ms zu spät kommt, kostet nur 10 ms Verschleierung statt
+/// 20 ms plus das Paket.
 public struct JitterBuffer: Sendable {
     public struct Configuration: Sendable, Equatable {
         /// Anfängliche Vorpufferung in Einheiten (10 ms).
@@ -84,6 +89,10 @@ public struct JitterBuffer: Sendable {
     /// Nächste erwartete Frame-Nummer während der Wiedergabe.
     public private(set) var nextFrame: UInt64 = 0
     private var concealedInRow = 0
+    /// Frame-Nummer, ab der gerade verschleiert wird (leerer Puffer oder
+    /// Lücke); ein Paket ab hier, das während der Verschleierung kommt,
+    /// wird noch gespielt.
+    private var concealedFrom: UInt64?
     /// Frame-Nummer hinter dem zuletzt abgespielten Paket, solange keine
     /// Wiedergabe läuft. Ältere Pakete kommen nach dem Ende zu spät. Gilt
     /// nur `resyncGap` Einheiten lang, falls ein Sender neu zu zählen beginnt.
@@ -111,6 +120,12 @@ public struct JitterBuffer: Sendable {
         var entry = entry
         statistics.received += 1
         if entry.isTerminator { alignTerminator(&entry) }
+        if isPlaying, entry.frameNumber < nextFrame, let concealedFrom, entry.frameNumber >= concealedFrom {
+            // Während der Verschleierung doch noch eingetroffen: abspielen
+            // und die Verzögerung entsprechend vergrößern.
+            nextFrame = entry.frameNumber
+            self.concealedFrom = nil
+        }
         if isPlaying && entry.frameNumber < nextFrame {
             if nextFrame - entry.frameNumber > configuration.resyncGap {
                 // Der Sender hat neu zu zählen begonnen.
@@ -173,10 +188,13 @@ public struct JitterBuffer: Sendable {
                 if unitsSinceFinish > Int(clamping: configuration.resyncGap) { finishedFrame = nil }
             }
             guard let first = entries.first else { return .silence }
-            guard bufferedUnits >= target || entries.contains(where: \.isTerminator) else { return .silence }
+            // Mindestens zwei Pakete: eines wird gespielt, eines ist Reserve.
+            let needed = max(target, 2 * first.units)
+            guard bufferedUnits >= needed || entries.contains(where: \.isTerminator) else { return .silence }
             isPlaying = true
             nextFrame = first.frameNumber
             concealedInRow = 0
+            concealedFrom = nil
             finishedFrame = nil
         }
 
@@ -203,6 +221,7 @@ public struct JitterBuffer: Sendable {
                 nextFrame = first.frameNumber + UInt64(first.units)
                 lastPlayedEnd = nextFrame
                 concealedInRow = 0
+                concealedFrom = nil
                 statistics.played += 1
                 noteGoodUnits(first.units)
                 if first.isTerminator {
@@ -218,24 +237,35 @@ public struct JitterBuffer: Sendable {
                 return pull()
             }
             // Lücke: eine Einheit verschleiern, das Paket kommt später dran.
+            if concealedFrom == nil { concealedFrom = nextFrame }
             nextFrame += 1
             statistics.concealed += 1
             return .lost
         }
 
-        // Puffer leer.
+        // Puffer leer: Unterlauf. Das Ziel wächst einmal je Leerlauf.
         if concealedInRow < configuration.maximumConcealment {
+            if concealedInRow == 0 {
+                concealedFrom = nextFrame
+                statistics.underruns += 1
+                target = min(configuration.maximumTarget, target + 1)
+                unitsSinceUnderrun = 0
+            }
             concealedInRow += 1
             nextFrame += 1
             statistics.concealed += 1
             return .lost
         }
+        if concealedInRow == 0 {
+            // Ohne erlaubte Verschleierung endet der Leerlauf sofort.
+            statistics.underruns += 1
+            target = min(configuration.maximumTarget, target + 1)
+            unitsSinceUnderrun = 0
+        }
         isPlaying = false
+        concealedFrom = nil
         finishedFrame = lastPlayedEnd
         unitsSinceFinish = 0
-        statistics.underruns += 1
-        target = min(configuration.maximumTarget, target + 1)
-        unitsSinceUnderrun = 0
         return .ended
     }
 
@@ -251,6 +281,7 @@ public struct JitterBuffer: Sendable {
         if isPlaying {
             isPlaying = false
             concealedInRow = 0
+            concealedFrom = nil
             finishedFrame = lastPlayedEnd ?? nextFrame
             unitsSinceFinish = 0
         }
@@ -262,6 +293,7 @@ public struct JitterBuffer: Sendable {
         entries.removeAll()
         isPlaying = false
         concealedInRow = 0
+        concealedFrom = nil
         finishedFrame = nil
         lastPlayedEnd = nil
     }

@@ -77,6 +77,30 @@ struct VoiceReceiverTests {
         #expect(total == 6 * 960)
     }
 
+    /// 20-ms-Pakete im 10-ms-Takt; Paket 5 kommt 30 ms zu spät, nach dem
+    /// Vorrat. Es wird trotzdem dekodiert, nicht als verspätet verworfen;
+    /// verschleiert wird nur die Wartezeit.
+    @Test func latePacketDuringUnderrunIsStillDecoded() async throws {
+        let receiver = VoiceReceiver()
+        let all = try packets(session: 4, count: 10)
+        var arrivals = (0..<10).map { $0 * 2 }
+        arrivals[5] += 3
+        for tick in 0..<60 {
+            for (index, at) in arrivals.enumerated() where at == tick { await receiver.receive(all[index]) }
+            await receiver.tick()
+        }
+        let stats = await receiver.statistics(for: 4)
+        await receiver.finish()
+        var concealed = 0
+        var decoded = 0
+        for await frame in receiver.frames {
+            if frame.isConcealed { concealed += frame.samples.count } else { decoded += frame.samples.count }
+        }
+        #expect(decoded == 10 * 960)
+        #expect(concealed > 0 && concealed <= 960)
+        #expect(stats?.late == 0)
+    }
+
     @Test func endsTalkingWithoutTerminator() async throws {
         let receiver = VoiceReceiver()
         for packet in try packets(session: 9, count: 4, terminate: false) { await receiver.receive(packet) }

@@ -231,6 +231,75 @@ struct JitterBufferTests {
         #expect(played == 100)
         #expect(buffer.statistics.late == 0)
     }
+    /// Simuliert 20-ms-Pakete mit Laufzeitschwankung (`jitter`, ms) und
+    /// einen Abruf alle 10 ms, der selbst um `tickDelay` ms zu spät laufen
+    /// kann und dann nachholt (wie der Takt des `VoiceReceiver`).
+    private func simulate(_ buffer: inout JitterBuffer, packets: Int,
+                          jitter: () -> Int, tickDelay: () -> Int) -> [JitterBuffer.Output] {
+        var arrivals: [(at: Int, frame: UInt64, last: Bool)] = (0..<packets).map {
+            (at: $0 * 20 + jitter(), frame: UInt64($0 * 2), last: $0 == packets - 1)
+        }
+        arrivals.sort { $0.at < $1.at }
+        var outputs: [JitterBuffer.Output] = []
+        var ahead = 0
+        var index = 0
+        var lastRun = Int.min
+        for tick in 0..<(packets * 2 + 40) {
+            let runAt = max(lastRun, tick * 10 + tickDelay())
+            lastRun = runAt
+            while index < arrivals.count, arrivals[index].at <= runAt {
+                buffer.insert(entry(arrivals[index].frame, terminator: arrivals[index].last))
+                index += 1
+            }
+            ahead = max(0, ahead - 1)
+            while ahead < 1 {
+                let output = buffer.pull()
+                outputs.append(output)
+                if case .packet(let e) = output { ahead += e.units } else if output == .lost { ahead += 1 } else { break }
+            }
+        }
+        return outputs
+    }
+
+    /// Echo-Test am echten Server: 5 s mit 20-ms-Paketen, Laufzeit ±10 ms,
+    /// Takt bis 12 ms verspätet, kein Paket verloren. Kein Paket darf als
+    /// verspätet verworfen werden; nach einer kurzen Verschleierung puffert
+    /// der Empfang tiefer, statt immer wieder leerzulaufen.
+    @Test(arguments: Array(0..<20))
+    func twentyMillisecondPacketsWithJitterAreAllPlayed(run: Int) {
+        var buffer = JitterBuffer()
+        var seed: UInt64 = 0x9E37_79B9_7F4A_7C15 &+ UInt64(run) &* 7_919
+        func random(_ range: ClosedRange<Int>) -> Int {
+            seed = seed &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+            return range.lowerBound + Int((seed >> 33) % UInt64(range.count))
+        }
+        let outputs = simulate(&buffer, packets: 250, jitter: { random(-10...10) }, tickDelay: { random(0...12) })
+        let played = outputs.filter { if case .packet = $0 { true } else { false } }.count
+        #expect(played == 250)
+        #expect(buffer.statistics.late == 0)
+        #expect(!outputs.contains(.ended))
+        #expect(buffer.statistics.concealed <= 3)
+    }
+
+    /// Ein einzelnes verspätetes 20-ms-Paket kostet eine Einheit
+    /// Verschleierung, wird aber noch gespielt; die Frame-Nummern bleiben
+    /// danach im Raster der Pakete.
+    @Test func latePacketAfterUnderrunIsStillPlayed() {
+        var buffer = JitterBuffer()
+        buffer.insert(entry(0))
+        buffer.insert(entry(2))
+        #expect(play(&buffer, units: 4) == [.packet(entry(0)), .packet(entry(2))])
+        #expect(buffer.pull() == .lost)          // 4 fehlt noch
+        buffer.insert(entry(4))                  // kommt 10 ms zu spät
+        buffer.insert(entry(6))
+        #expect(buffer.pull() == .packet(entry(4)))
+        #expect(buffer.pull() == .packet(entry(6)))
+        #expect(buffer.statistics.late == 0)
+        #expect(buffer.statistics.concealed == 1)
+        // Leerlauf zählt als Unterlauf: nächste Übertragung puffert tiefer.
+        #expect(buffer.target == 5)
+    }
+
     /// MumbleKit zählt die Auffüllung des letzten Pakets nicht mit: Bei
     /// 20-ms-Paketen trägt die Endmarke die Nummer des vorigen Pakets plus
     /// eins. Sie darf weder verworfen noch das Ende verschleiert werden.
