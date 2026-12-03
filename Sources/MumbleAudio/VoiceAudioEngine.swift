@@ -158,6 +158,10 @@ public actor VoiceAudioEngine {
         tearDownGraph()
         engine.stop()
         isRunning = false
+        // Sonst bliebe startCapture() nach erneutem start(playing:) am
+        // Guard hängen und die Aufnahme liefe nie wieder an.
+        isCapturing = false
+        interrupted = false
 #if os(iOS)
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
 #endif
