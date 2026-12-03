@@ -57,9 +57,12 @@ Dateien `xcodegen generate` noch einmal ausführen.
 ## 5. Was prüfen
 
 1. **Verbindung:** Adresse, Port, Benutzername (Passwort nur, wenn der
-   Server eins verlangt) eingeben, „Verbinden“. Oben steht „Verbunden“
-   und der Fingerabdruck des Serverzertifikats. Das Zertifikat wird in
-   dieser Version immer angenommen.
+   Server eins verlangt) eingeben, „Verbinden“. Bei einem selbstsignierten
+   Zertifikat (bei Mumble üblich) fragt ein Dialog mit SHA-256- und
+   SHA-1-Fingerabdruck nach: „Vertrauen“ verbindet und merkt sich die
+   Entscheidung für Adresse:Port, „Abbrechen“ trennt. Beim nächsten
+   Verbinden kommt keine Frage mehr, außer das Zertifikat hat sich
+   geändert. Oben steht „Verbunden“ und der Fingerabdruck.
 2. **Kanalliste:** Kanäle und Benutzer stimmen mit dem Desktop-Client
    überein; Änderungen (jemand kommt, geht, wechselt) erscheinen sofort.
 3. **Kanalwechsel:** Auf einen Kanal tippen. Der eigene Name wandert dort

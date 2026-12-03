@@ -1,7 +1,6 @@
 // Copyright (C) 2026 Stephan Eichmeier, DL4STE
 // SPDX-License-Identifier: BSD-3-Clause
 
-import CryptoKit
 import Foundation
 import MumbleKit
 import Observation
@@ -29,6 +28,8 @@ final class AppModel {
     private(set) var server = ServerState()
     private(set) var voiceStatus: VoiceStatus?
     private(set) var certificateFingerprint: String?
+    /// Offene Rückfrage zu einem unbekannten oder geänderten Serverzertifikat.
+    private(set) var trustRequest: TrustRequest?
     private(set) var audioError: String?
     let log = AppLog()
 
@@ -56,6 +57,7 @@ final class AppModel {
     private var client: MumbleClient?
     private var output: AudioOutput?
     private var tasks: [Task<Void, Never>] = []
+    private var trustContinuation: CheckedContinuation<Bool, Never>?
 
     func connect() {
         guard !isSessionActive, let portNumber = UInt16(port) else { return }
@@ -78,16 +80,10 @@ final class AppModel {
         )
         configuration.pingInterval = .seconds(5)
 
-        // Meilenstein 2: Serverzertifikat wird angenommen und nur angezeigt.
-        // Vertrauen beim ersten Kontakt mit gespeichertem Fingerabdruck folgt.
-        let trust = ServerTrustPolicy.custom { [weak self] chain in
-            let fingerprint = chain.leaf.map { SHA256.hash(data: $0).map { String(format: "%02X", $0) }.joined(separator: ":") }
-            let trusted = chain.isTrustedBySystem
-            Task { @MainActor in
-                self?.certificateFingerprint = fingerprint
-                self?.log.add("Serverzertifikat \(trusted ? "vom System bestätigt" : "nicht vom System bestätigt, angenommen"): \(fingerprint ?? "?")")
-            }
-            return true
+        // Wie Desktop-Mumble: vom System bestätigte Zertifikate sofort,
+        // sonst einmal nachfragen und die Entscheidung pro Host:Port merken.
+        let trust = ServerTrustPolicy.trustOnFirstUse(store: UserDefaultsCertificateStore()) { [weak self] chain, previous in
+            await self?.requestTrust(for: chain, previousFingerprint: previous) ?? false
         }
         let client = MumbleClient.network(host: host, port: portNumber, configuration: configuration,
                                           trustPolicy: trust)
@@ -145,8 +141,39 @@ final class AppModel {
         connectionState = .disconnected(reason: nil)
     }
 
+    // MARK: Serverzertifikat
+
+    struct TrustRequest: Identifiable {
+        let id = UUID()
+        let chain: ServerCertificateChain
+        /// Bisher für Host:Port gespeicherter Fingerabdruck, wenn das
+        /// Zertifikat sich geändert hat.
+        let previousFingerprint: String?
+    }
+
+    /// Zeigt den Dialog und wartet auf „Vertrauen“ oder „Abbrechen“.
+    private func requestTrust(for chain: ServerCertificateChain, previousFingerprint: String?) async -> Bool {
+        log.add("Serverzertifikat nicht vom System bestätigt (\(chain.systemTrustError ?? "?")), SHA-256 \(chain.sha256Fingerprint ?? "?")")
+        answerTrust(false)
+        return await withCheckedContinuation { continuation in
+            trustContinuation = continuation
+            trustRequest = TrustRequest(chain: chain, previousFingerprint: previousFingerprint)
+        }
+    }
+
+    func answerTrust(_ trusted: Bool) {
+        let continuation = trustContinuation
+        trustContinuation = nil
+        if trustRequest != nil {
+            log.add(trusted ? "Zertifikat vertraut" : "Zertifikat abgelehnt")
+        }
+        trustRequest = nil
+        continuation?.resume(returning: trusted)
+    }
+
     /// Beendet alle Aufgaben der Verbindung und gibt Client und Audioausgabe frei.
     private func releaseClient() {
+        answerTrust(false)
         let client = self.client
         let output = self.output
         for task in tasks { task.cancel() }
@@ -176,6 +203,11 @@ final class AppModel {
 
     private func connectionStateChanged(_ state: ConnectionState) {
         switch state {
+        case .synchronizing:
+            certificateFingerprint = client?.serverCertificate?.sha256Fingerprint
+            if let chain = client?.serverCertificate {
+                log.add("Serverzertifikat \(chain.isTrustedBySystem ? "vom System bestätigt" : "vertraut"): \(chain.sha256Fingerprint ?? "?")")
+            }
         case .connected:
             log.add("Verbunden, Server \(server.serverVersion?.description ?? "?")")
         case .disconnected(let reason):
