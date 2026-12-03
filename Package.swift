@@ -36,6 +36,24 @@ let package = Package(
             name: "MumbleModel",
             dependencies: ["MumbleProtocol", "MumbleProto"]
         ),
+        // libopus (BSD 3-Clause), unveränderte Quellen aus dem Release in
+        // Sources/COpus/opus, öffentliche Header in Sources/COpus/include.
+        // Gleitkomma-Build ohne SIMD-Spezialcode und ohne DNN-Erweiterungen.
+        .target(
+            name: "COpus",
+            cSettings: [
+                .headerSearchPath("opus"),
+                .headerSearchPath("opus/celt"),
+                .headerSearchPath("opus/silk"),
+                .headerSearchPath("opus/silk/float"),
+                .headerSearchPath("opus/src"),
+                .define("OPUS_BUILD"),
+                .define("VAR_ARRAYS"),
+                .define("HAVE_LRINTF", to: "1"),
+                .define("HAVE_LRINT", to: "1"),
+                .define("PACKAGE_VERSION", to: "\"1.6.1\""),
+            ]
+        ),
         // Transport-Abstraktion, Network.framework-Implementierung (nur Apple).
         .target(
             name: "MumbleTransport",
