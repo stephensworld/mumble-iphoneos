@@ -226,6 +226,7 @@ public final class VoiceEncoder {
 /// gesetzt werden. Pakete erscheinen in `packets`, Beginn und Ende eigener
 /// Übertragungen in `transmitStates`.
 public final class VoiceTransmitter: @unchecked Sendable {
+    /// Je Strom nur ein Leser; in `MumbleClient` liest der Client beide.
     public let packets: AsyncStream<AudioPacket>
     public let transmitStates: AsyncStream<Bool>
 

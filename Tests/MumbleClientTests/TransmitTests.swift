@@ -123,6 +123,9 @@ struct TransmitTests {
         // Sprachaktivierung: Stille beendet die Übertragung nach der Haltezeit.
         client.setTransmitMode(.voiceActivation)
         #expect(client.transmitSettings.mode == .voiceActivation)
+        let optionalClient: MumbleClient? = client
+        optionalClient?.transmitSettings.voiceActivation.holdFrames = 20
+        #expect(client.transmitSettings.voiceActivation.holdFrames == 20)
         client.processMicrophone([Float](repeating: 0, count: 480 * 40))
         messages = try await collect(transport) { Self.tunnelled($0, format: .protobuf).contains(where: \.isTerminator) }
         #expect(Self.tunnelled(messages, format: .protobuf).last?.isTerminator == true)
