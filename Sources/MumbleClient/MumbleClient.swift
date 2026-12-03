@@ -220,6 +220,14 @@ public actor MumbleClient {
     /// Sprechtaste loslassen.
     public nonisolated func releasePushToTalk() { setTransmitting(false) }
 
+    /// Tatsächlich verwendete Sendewerte: `transmitSettings`, angepasst an
+    /// die Bandbreitengrenze des Servers (`ServerSync.max_bandwidth`) und
+    /// den Weg (UDP oder Tunnel).
+    public nonisolated var effectiveTransmitSettings: TransmitSettings { transmitter.effectiveSettings }
+
+    /// Tatsächlich verwendete Opus-Bitrate in Bit/s.
+    public nonisolated var effectiveBitrate: Int { transmitter.effectiveBitrate }
+
     /// Sendemodus, Bitrate, Paketlänge, Schwellen der Sprachaktivierung.
     public nonisolated var transmitSettings: TransmitSettings {
         get { transmitter.settings }
@@ -305,7 +313,11 @@ public actor MumbleClient {
         })
         let transmitter = self.transmitter
         tasks.append(Task {
-            for await packet in transmitter.packets { await voice.send(packet) }
+            for await packet in transmitter.packets {
+                // Im Tunnel ist der Overhead größer; die Bitrate folgt dem Weg.
+                let path = await voice.send(packet)
+                if path != .none { transmitter.setUsesTunnel(path == .tunnel) }
+            }
         })
         tasks.append(Task {
             for await active in transmitter.transmitStates {
@@ -353,6 +365,14 @@ public actor MumbleClient {
         }
 
         let events = await session.handle(message)
+        switch message {
+        case .serverSync, .serverConfig:
+            // Bandbreitengrenze des Servers: Bitrate ggf. senken.
+            let limit = await session.state.configuration.maxBandwidth
+            transmitter.setBandwidthLimit(limit.map { Int($0) })
+        default:
+            break
+        }
         if case .userState(let state) = message, let own = await session.state.ownUser,
            state.session == own.session {
             // Stumm (selbst, vom Server oder unterdrückt): nichts senden.

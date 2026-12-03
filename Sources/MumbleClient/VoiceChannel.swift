@@ -209,13 +209,18 @@ public actor VoiceChannel {
     // MARK: Senden
 
     /// Sendet ein Audiopaket über UDP oder den Tunnel, je nach `path()`.
-    public func send(_ packet: AudioPacket, forceTunnel: Bool = false) async {
-        guard !closed, let bytes = try? codec.encode(packet) else { return }
+    /// Liefert den genommenen Weg (`.none`: nicht gesendet).
+    @discardableResult
+    public func send(_ packet: AudioPacket, forceTunnel: Bool = false) async -> VoicePath {
+        guard !closed, let bytes = try? codec.encode(packet) else { return .none }
         if !forceTunnel, path() == .udp, let datagram, let encrypted = crypt.encrypt(bytes) {
             try? await datagram.send(encrypted)
+            return .udp
         } else if crypt.isValid || forceTunnel {
             controlContinuation.yield(.udpTunnel(bytes))
+            return .tunnel
         }
+        return .none
     }
 
     /// Schließt UDP und beendet beide Ströme.

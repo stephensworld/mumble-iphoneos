@@ -13,7 +13,8 @@ import Testing
 @Suite("Client: Senden")
 struct TransmitTests {
     private func connectedClient(serverVersion: MumbleVersion,
-                                 settings: TransmitSettings = .init()) async throws -> (MumbleClient, InMemoryTransport) {
+                                 settings: TransmitSettings = .init(),
+                                 maxBandwidth: UInt32? = nil) async throws -> (MumbleClient, InMemoryTransport) {
         let transport = InMemoryTransport()
         let server = FakeVoiceServer()
         let client = MumbleClient(controlTransport: transport, datagramTransport: nil,
@@ -31,6 +32,7 @@ struct TransmitTests {
         own.name = "DL4STE"
         var sync = MumbleProto_ServerSync()
         sync.session = 1
+        if let maxBandwidth { sync.maxBandwidth = maxBandwidth }
         for message: ControlMessage in [.version(version), .cryptSetup(server.setup), .channelState(root),
                                         .userState(own), .serverSync(sync)] {
             await transport.deliver(try message.encoded())
@@ -110,6 +112,38 @@ struct TransmitTests {
         }
         #expect(await talking.value.suffix(2) == [true, false])
         timeout.cancel()
+        await client.disconnect()
+    }
+
+    @Test func serverBandwidthLimitLowersBitrate() async throws {
+        let (client, transport) = try await connectedClient(serverVersion: MumbleVersion(1, 5, 735),
+                                                            settings: .init(mode: .continuous, bitrate: 40_000),
+                                                            maxBandwidth: 32_000)
+        #expect(client.transmitSettings.bitrate == 40_000)
+        #expect(client.effectiveBitrate == 24_000)
+        #expect(client.effectiveTransmitSettings.framesPerPacket == 4)
+
+        // Ohne UDP geht es durch den Tunnel: mehr Overhead, weniger Bitrate.
+        client.processMicrophone((0..<480 * 8).map { 0.3 * Float(sin(Double($0) * 0.0576)) })
+        let messages = try await collect(transport) { Self.tunnelled($0, format: .protobuf).count >= 2 }
+        let packets = Self.tunnelled(messages, format: .protobuf)
+        #expect(packets.count == 2)
+        #expect(packets.allSatisfy { OpusDecoder.sampleCount(of: $0.payload) == 1_920 })
+        let deadline = ContinuousClock.now + .seconds(2)
+        while client.effectiveBitrate != 21_000 && ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(client.effectiveBitrate == 21_000)
+
+        // ServerConfig hebt die Grenze an.
+        var config = MumbleProto_ServerConfig()
+        config.maxBandwidth = 558_000
+        await transport.deliver(try ControlMessage.serverConfig(config).encoded())
+        while client.effectiveBitrate != 40_000 && ContinuousClock.now < deadline + .seconds(2) {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(client.effectiveBitrate == 40_000)
+        #expect(client.effectiveTransmitSettings.framesPerPacket == 2)
         await client.disconnect()
     }
 
