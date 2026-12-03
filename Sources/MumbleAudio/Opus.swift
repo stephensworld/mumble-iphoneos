@@ -84,7 +84,7 @@ public final class OpusDecoder {
     }
 }
 
-/// Opus-Encoder (für das Senden ab Meilenstein 3).
+/// Opus-Encoder (48 kHz, Float-Eingabe).
 public final class OpusEncoder {
     public enum Application: Sendable {
         case voip
@@ -159,10 +159,11 @@ public final class OpusEncoder {
 
     /// Kodiert einen Frame. Erlaubte Längen pro Kanal bei 48 kHz: 120, 240,
     /// 480, 960, 1920, 2880 Samples (2,5 bis 60 ms).
-    public func encode(_ pcm: [Float]) throws -> [UInt8] {
+    /// - Parameter maxBytes: Obergrenze für die Paketgröße.
+    public func encode(_ pcm: [Float], maxBytes limit: Int? = nil) throws -> [UInt8] {
         guard !pcm.isEmpty else { throw OpusError(code: OPUS_BAD_ARG) }
         let frameSize = Int32(pcm.count / channels)
-        let maxBytes = Int32(buffer.count)
+        let maxBytes = Int32(min(buffer.count, max(1, limit ?? buffer.count)))
         let count = pcm.withUnsafeBufferPointer { input in
             buffer.withUnsafeMutableBufferPointer { output in
                 opus_encode_float(encoder, input.baseAddress!, frameSize, output.baseAddress!, maxBytes)
