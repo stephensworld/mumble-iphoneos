@@ -73,11 +73,18 @@ Scripts/generate-proto.sh
 
 ## Lizenz
 
-BSD 3-Clause, siehe `LICENSE`. Die Protokolldefinitionen in `Proto/`
-stammen von den Mumble-Entwicklern (BSD 3-Clause, `Proto/LICENSE.mumble`).
-libopus (BSD 3-Clause, Xiph.Org und weitere) liegt unverändert in
-`Sources/COpus/opus` mit Lizenz in `Sources/COpus/opus/COPYING`.
-`CryptState` überträgt die Logik von `CryptStateOCB2.cpp` des
-Desktop-Clients (BSD 3-Clause, The Mumble Developers); OCB selbst ist
-gemeinfrei. Abhängigkeiten: swift-protobuf (Apache 2.0), unter Linux
-zusätzlich swift-crypto (Apache 2.0).
+BSD 3-Clause, Copyright (c) 2026 Stephan Eichmeier, DL4STE; siehe
+`LICENSE`. Dort sind auch die enthaltenen und abgeleiteten Teile
+aufgeführt:
+
+- Mumble (Copyright The Mumble Developers, BSD 3-Clause, Lizenztext in
+  `LICENSE` und `Proto/LICENSE.mumble`): die Protokolldefinitionen in
+  `Proto/` und der daraus erzeugte Code in `Sources/MumbleProto/`,
+  `CryptState` (Logik von `CryptStateOCB2.cpp`), die Testvektoren in
+  `CryptStateTests` sowie das UDP-Paketformat (`UDPPacket.swift`,
+  `LegacyVarint.swift`). Diese Dateien tragen den Mumble-Hinweis im Kopf.
+- libopus (Xiph.Org und weitere, BSD 3-Clause), unverändert in
+  `Sources/COpus/opus` mit Lizenz in `Sources/COpus/opus/COPYING`.
+
+OCB selbst ist gemeinfrei. Abhängigkeiten: swift-protobuf (Apache 2.0),
+unter Linux zusätzlich swift-crypto (Apache 2.0).

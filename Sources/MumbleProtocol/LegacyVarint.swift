@@ -1,4 +1,5 @@
 // Copyright (C) 2026 Stephan Eichmeier, DL4STE
+// Copyright The Mumble Developers (Kodierung nach PacketDataStream.h)
 // SPDX-License-Identifier: BSD-3-Clause
 
 /// Variable Ganzzahlkodierung des alten UDP-Formats (`PacketDataStream` im

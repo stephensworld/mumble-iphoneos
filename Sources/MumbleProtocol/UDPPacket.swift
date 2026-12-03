@@ -1,4 +1,5 @@
 // Copyright (C) 2026 Stephan Eichmeier, DL4STE
+// Copyright The Mumble Developers (Paketformat nach MumbleProtocol.cpp)
 // SPDX-License-Identifier: BSD-3-Clause
 
 import Foundation
