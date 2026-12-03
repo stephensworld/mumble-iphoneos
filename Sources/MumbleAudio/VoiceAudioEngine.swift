@@ -480,8 +480,8 @@ public actor VoiceAudioEngine {
         _ engine: VoiceAudioEngine, guard setupGuard: SetupGuard
     ) -> @Sendable (Notification) -> Void {
         { [weak engine] notification in
-            guard !setupGuard.isQuiet, let object = notification.object as AnyObject? else { return }
-            let id = ObjectIdentifier(object)
+            guard !setupGuard.isQuiet, let object = notification.object else { return }
+            let id = ObjectIdentifier(object as AnyObject)
             Task { await engine?.configurationChanged(engineID: id) }
         }
     }
@@ -564,7 +564,7 @@ public actor VoiceAudioEngine {
     private func rebuildAfterConfigurationChange() {
         guard !Task.isCancelled else { return }
         pendingRebuild = nil
-        guard !setupGuard.isQuiet, !interrupted, consumeTask != nil || isCapturing else { return }
+        guard !interrupted, consumeTask != nil || isCapturing else { return }
         // Läuft die Engine noch, war es keine Änderung, die sie angehalten
         // hat (etwa die eigene Voice-Processing-Aktivierung): nichts tun.
         guard !engine.isRunning else { return }
