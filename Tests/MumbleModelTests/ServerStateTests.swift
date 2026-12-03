@@ -221,3 +221,51 @@ struct ServerStateTests {
         #expect(await session.state == ServerState())
     }
 }
+
+@Suite("Sprechstatus")
+struct TalkingStateTests {
+    @Test func talkingIsTrackedPerUser() {
+        var state = ServerState()
+        var user = MumbleProto_UserState()
+        user.session = 3
+        user.name = "DL4STE"
+        state.apply(.userState(user))
+
+        #expect(state.setTalking(3, true, context: 2) == [.talkingChanged(3, isTalking: true)])
+        #expect(state.users[3]?.isTalking == true)
+        #expect(state.users[3]?.talkContext == 2)
+        #expect(state.talkingUsers.map(\.session) == [3])
+        // Wiederholung ändert nichts.
+        #expect(state.setTalking(3, true).isEmpty)
+        #expect(state.setTalking(3, false) == [.talkingChanged(3, isTalking: false)])
+        #expect(state.users[3]?.talkContext == 0)
+        // Unbekannte Sitzung.
+        #expect(state.setTalking(99, true).isEmpty)
+    }
+
+    @Test func userStateUpdateKeepsTalkingFlag() {
+        var state = ServerState()
+        var user = MumbleProto_UserState()
+        user.session = 4
+        user.name = "A"
+        state.apply(.userState(user))
+        state.setTalking(4, true)
+        var mute = MumbleProto_UserState()
+        mute.session = 4
+        mute.selfMute = true
+        #expect(state.apply(.userState(mute)) == [.userChanged(4)])
+        #expect(state.users[4]?.isTalking == true)
+    }
+
+    @Test func sessionPublishesTalkingEvents() async {
+        let session = ServerSession()
+        var user = MumbleProto_UserState()
+        user.session = 5
+        user.name = "B"
+        await session.handle(.userState(user))
+        let events = await session.events()
+        await session.setTalking(5, true)
+        var iterator = events.makeAsyncIterator()
+        #expect(await iterator.next() == .talkingChanged(5, isTalking: true))
+    }
+}

@@ -40,6 +40,14 @@ public actor ServerSession {
         return events
     }
 
+    /// Setzt den Sprechstatus eines Benutzers.
+    @discardableResult
+    public func setTalking(_ session: UInt32, _ isTalking: Bool, context: UInt32 = 0) -> [ServerEvent] {
+        let events = state.setTalking(session, isTalking, context: context)
+        publish(events)
+        return events
+    }
+
     /// Setzt den Zustand zurück, z. B. vor einem neuen Verbindungsaufbau.
     public func reset() {
         state = ServerState()

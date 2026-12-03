@@ -90,6 +90,24 @@ public struct ServerState: Sendable, Equatable {
         return lhs.id < rhs.id
     }
 
+    // MARK: - Sprechstatus
+
+    /// Setzt den Sprechstatus eines Benutzers (aus dem Sprachkanal).
+    @discardableResult
+    public mutating func setTalking(_ session: UInt32, _ isTalking: Bool, context: UInt32 = 0) -> [ServerEvent] {
+        guard var user = users[session] else { return [] }
+        let changed = user.isTalking != isTalking
+        user.isTalking = isTalking
+        user.talkContext = isTalking ? context : 0
+        users[session] = user
+        return changed ? [.talkingChanged(session, isTalking: isTalking)] : []
+    }
+
+    /// Benutzer, die gerade sprechen.
+    public var talkingUsers: [User] {
+        users.values.filter(\.isTalking).sorted { $0.session < $1.session }
+    }
+
     // MARK: - Nachrichten anwenden
 
     /// Wendet eine Control-Nachricht an. Nachrichten ohne Einfluss auf den

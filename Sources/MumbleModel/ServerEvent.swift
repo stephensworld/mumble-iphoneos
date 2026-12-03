@@ -35,6 +35,9 @@ public enum ServerEvent: Sendable, Equatable {
     /// Der eigene Benutzer wurde entfernt (gekickt oder gebannt).
     case ownUserRemoved(actor: UInt32?, reason: String?, banned: Bool)
 
+    /// Beginn oder Ende einer Übertragung eines Benutzers.
+    case talkingChanged(UInt32, isTalking: Bool)
+
     case textMessage(ReceivedTextMessage)
     case permissionDenied(MumbleProto_PermissionDenied)
 }

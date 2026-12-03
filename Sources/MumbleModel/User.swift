@@ -29,6 +29,11 @@ public struct User: Sendable, Equatable, Identifiable {
     public var certificateHash: String?
     /// Kanäle, denen der Benutzer zuhört, ohne darin zu sein.
     public var listeningChannels: Set<UInt32>
+    /// Spricht gerade (aus dem Sprachkanal, nicht vom Server gemeldet).
+    public var isTalking: Bool
+    /// Kontext der laufenden Übertragung (0 normal, 1 Rufen, 2 Flüstern,
+    /// 3 Zuhören); nur gültig, solange `isTalking` gesetzt ist.
+    public var talkContext: UInt32
 
     public init(session: UInt32, name: String, channelID: UInt32 = Channel.rootID) {
         self.session = session
@@ -48,6 +53,8 @@ public struct User: Sendable, Equatable, Identifiable {
         self.textureHash = nil
         self.certificateHash = nil
         self.listeningChannels = []
+        self.isTalking = false
+        self.talkContext = 0
     }
 
     public var isRegistered: Bool { userID != nil }
