@@ -53,6 +53,51 @@ public struct TransmitSettings: Sendable, Equatable {
         copy.target = min(31, target)
         return copy
     }
+
+    /// Unterhalb davon wird die Bitrate wegen einer Bandbreitengrenze nicht
+    /// weiter gesenkt (wie im Desktop-Client).
+    public static let minimumLimitedBitrate = 8_000
+
+    /// Bandbreite im Netz in Bit/s wie im Desktop-Client
+    /// (`AudioInput::getNetworkBandwidth`): Opus-Bitrate plus Kopf jedes
+    /// Pakets (IPv4 20, UDP 8, Verschlüsselung 4, Typ und Ziel 1,
+    /// Frame-Nummer 2, je Frame 1 Byte) mal Pakete pro Sekunde. Über den
+    /// Tunnel kommen 12 Byte hinzu (TCP- statt UDP-Kopf).
+    public static func networkBandwidth(bitrate: Int, framesPerPacket: Int, tunnel: Bool) -> Int {
+        let overhead = 20 + 8 + 4 + 1 + 2 + (tunnel ? 12 : 0) + framesPerPacket
+        return overhead * (800 / framesPerPacket) + bitrate
+    }
+
+    /// Normalisiert und an die Bandbreitengrenze des Servers
+    /// (`ServerSync.max_bandwidth`, Bit/s) angepasst wie
+    /// `AudioInput::adjustBandwidth` im Desktop-Client: Passt das Senden
+    /// nicht unter die Grenze, werden zuerst die Pakete länger (weniger
+    /// Kopf-Overhead), dann sinkt die Bitrate in 1-kbit/s-Schritten bis
+    /// höchstens auf `minimumLimitedBitrate`. `nil` oder 0 heißt ohne Grenze.
+    public func limited(toBandwidth maxBandwidth: Int?, tunnel: Bool) -> TransmitSettings {
+        var copy = normalized
+        guard let maxBandwidth, maxBandwidth > 0 else { return copy }
+        func bandwidth(_ bitrate: Int, _ frames: Int) -> Int {
+            Self.networkBandwidth(bitrate: bitrate, framesPerPacket: frames, tunnel: tunnel)
+        }
+        guard bandwidth(copy.bitrate, copy.framesPerPacket) > maxBandwidth else { return copy }
+
+        var frames = copy.framesPerPacket
+        if frames <= 4 && maxBandwidth <= 32_000 {
+            frames = 4
+        } else if frames == 1 && maxBandwidth <= 64_000 {
+            frames = 2
+        } else if frames == 2 && maxBandwidth <= 48_000 {
+            frames = 4
+        }
+        var bitrate = copy.bitrate
+        while bitrate > Self.minimumLimitedBitrate && bandwidth(bitrate, frames) > maxBandwidth {
+            bitrate -= 1_000
+        }
+        copy.framesPerPacket = frames
+        copy.bitrate = max(bitrate, min(Self.minimumLimitedBitrate, copy.bitrate))
+        return copy
+    }
 }
 
 /// Kodiert Mikrofon-Samples zu Audiopaketen.
@@ -77,7 +122,15 @@ public final class VoiceEncoder {
     /// Frames ohne Senden, nach denen die Frame-Nummer neu beginnt.
     static let counterResetFrames = 500
 
+    /// Eingestellte Werte (normalisiert).
     public private(set) var settings: TransmitSettings
+    /// Tatsächlich verwendete Werte: `settings`, angepasst an
+    /// `bandwidthLimit` und den Weg (`usesTunnel`).
+    public private(set) var effectiveSettings: TransmitSettings
+    /// Bandbreitengrenze des Servers in Bit/s (`nil`: keine).
+    public private(set) var bandwidthLimit: Int?
+    /// Pakete gehen über den TCP-Tunnel (mehr Overhead).
+    public private(set) var usesTunnel = false
     /// Sprechtaste (nur im Modus `pushToTalk` wirksam).
     public var pushToTalk = false
     /// Selbst stumm oder vom Server stummgeschaltet: nichts senden.
@@ -105,6 +158,7 @@ public final class VoiceEncoder {
         vad = VoiceActivityDetector(configuration: settings.voiceActivation)
         framesPerPacket = settings.framesPerPacket
         self.settings = settings
+        effectiveSettings = settings
         pending.reserveCapacity(MumbleAudioFormat.samplesPerFrame * 2)
         packetBuffer.reserveCapacity(MumbleAudioFormat.samplesPerFrame * 6)
     }
@@ -113,12 +167,33 @@ public final class VoiceEncoder {
     /// nächsten Paket.
     public func update(_ newSettings: TransmitSettings) {
         let newSettings = newSettings.normalized
-        if newSettings.bitrate != settings.bitrate { encoder.bitrate = newSettings.bitrate }
         if newSettings.voiceActivation != settings.voiceActivation {
             vad.configuration = newSettings.voiceActivation
         }
         settings = newSettings
-        if bufferedFrames == 0 { framesPerPacket = newSettings.framesPerPacket }
+        applyLimits()
+    }
+
+    /// Setzt die Bandbreitengrenze des Servers (Bit/s; `nil` oder 0: keine).
+    public func setBandwidthLimit(_ limit: Int?) {
+        let limit = limit.flatMap { $0 > 0 ? $0 : nil }
+        guard limit != bandwidthLimit else { return }
+        bandwidthLimit = limit
+        applyLimits()
+    }
+
+    /// Meldet, ob die Pakete über den TCP-Tunnel gehen.
+    public func setUsesTunnel(_ tunnel: Bool) {
+        guard tunnel != usesTunnel else { return }
+        usesTunnel = tunnel
+        applyLimits()
+    }
+
+    private func applyLimits() {
+        let effective = settings.limited(toBandwidth: bandwidthLimit, tunnel: usesTunnel)
+        if effective.bitrate != effectiveSettings.bitrate { encoder.bitrate = effective.bitrate }
+        effectiveSettings = effective
+        if bufferedFrames == 0 { framesPerPacket = effective.framesPerPacket }
     }
 
     /// Verarbeitet Samples (48 kHz mono) und liefert die entstandenen Pakete
@@ -181,7 +256,7 @@ public final class VoiceEncoder {
         if transmit && !isTransmitting {
             isTransmitting = true
             encoder.reset()
-            framesPerPacket = settings.framesPerPacket
+            framesPerPacket = effectiveSettings.framesPerPacket
             events.append(.transmitting(true))
         }
 
@@ -201,7 +276,7 @@ public final class VoiceEncoder {
         let payload = try? encoder.encode(packetBuffer, maxBytes: TransmitSettings.maxPayloadBytes)
         packetBuffer.removeAll(keepingCapacity: true)
         bufferedFrames = 0
-        framesPerPacket = settings.framesPerPacket
+        framesPerPacket = effectiveSettings.framesPerPacket
 
         if let payload {
             events.append(.packet(AudioPacket(
@@ -257,6 +332,25 @@ public final class VoiceTransmitter: @unchecked Sendable {
     /// Sprechtaste gedrückt (`true`) oder losgelassen.
     public func setPushToTalk(_ pressed: Bool) {
         withLock { encoder.pushToTalk = pressed }
+    }
+
+    /// Tatsächlich verwendete Werte nach Bandbreitengrenze und Weg.
+    public var effectiveSettings: TransmitSettings { withLock { encoder.effectiveSettings } }
+
+    /// Tatsächlich verwendete Opus-Bitrate in Bit/s.
+    public var effectiveBitrate: Int { effectiveSettings.bitrate }
+
+    /// Bandbreitengrenze des Servers in Bit/s (`nil`: keine).
+    public var bandwidthLimit: Int? { withLock { encoder.bandwidthLimit } }
+
+    /// Setzt die Bandbreitengrenze des Servers (`ServerSync.max_bandwidth`).
+    public func setBandwidthLimit(_ limit: Int?) {
+        withLock { encoder.setBandwidthLimit(limit) }
+    }
+
+    /// Meldet, ob die Pakete über den TCP-Tunnel gehen.
+    public func setUsesTunnel(_ tunnel: Bool) {
+        withLock { encoder.setUsesTunnel(tunnel) }
     }
 
     public var isPushToTalkPressed: Bool { withLock { encoder.pushToTalk } }

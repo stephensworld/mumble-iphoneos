@@ -197,6 +197,70 @@ struct VoiceEncoderTests {
         #expect(sent.allSatisfy { $0.payload.count <= TransmitSettings.maxPayloadBytes })
     }
 
+    @Test func networkBandwidthMatchesDesktopFormula() {
+        // 40 kbit/s, 20 ms: (20+8+4+1+2+2) Byte * 50 Pakete * 8 Bit.
+        #expect(TransmitSettings.networkBandwidth(bitrate: 40_000, framesPerPacket: 2, tunnel: false) == 54_800)
+        #expect(TransmitSettings.networkBandwidth(bitrate: 40_000, framesPerPacket: 2, tunnel: true) == 59_600)
+        #expect(TransmitSettings.networkBandwidth(bitrate: 24_000, framesPerPacket: 4, tunnel: false) == 31_800)
+    }
+
+    @Test func bandwidthLimitLowersBitrateAndLengthensPackets() {
+        let settings = TransmitSettings(bitrate: 40_000, framesPerPacket: 2)
+        // Ohne oder mit großzügiger Grenze unverändert.
+        #expect(settings.limited(toBandwidth: nil, tunnel: false) == settings.normalized)
+        #expect(settings.limited(toBandwidth: 0, tunnel: true) == settings.normalized)
+        #expect(settings.limited(toBandwidth: 72_000, tunnel: true) == settings.normalized)
+
+        // 32 kbit/s: 40-ms-Pakete, Bitrate auf 24 kbit/s (UDP) bzw. 21 kbit/s (Tunnel).
+        let udp = settings.limited(toBandwidth: 32_000, tunnel: false)
+        #expect(udp.framesPerPacket == 4)
+        #expect(udp.bitrate == 24_000)
+        let tcp = settings.limited(toBandwidth: 32_000, tunnel: true)
+        #expect(tcp.framesPerPacket == 4)
+        #expect(tcp.bitrate == 21_000)
+        for (limited, tunnel) in [(udp, false), (tcp, true)] {
+            #expect(TransmitSettings.networkBandwidth(bitrate: limited.bitrate, framesPerPacket: limited.framesPerPacket,
+                                                      tunnel: tunnel) <= 32_000)
+        }
+
+        // 10 ms bei 64 kbit/s: erst 20 ms, dann Bitrate senken.
+        let short = TransmitSettings(bitrate: 64_000, framesPerPacket: 1).limited(toBandwidth: 64_000, tunnel: false)
+        #expect(short.framesPerPacket == 2)
+        #expect(short.bitrate == 49_000)
+
+        // Nie unter 8 kbit/s, auch wenn die Grenze dann überschritten wird.
+        let tiny = settings.limited(toBandwidth: 10_000, tunnel: false)
+        #expect(tiny.bitrate == TransmitSettings.minimumLimitedBitrate)
+        #expect(tiny.framesPerPacket == 4)
+        // Eine eingestellte kleinere Bitrate bleibt.
+        #expect(TransmitSettings(bitrate: 6_000).limited(toBandwidth: 10_000, tunnel: false).bitrate == 6_000)
+    }
+
+    @Test func encoderAppliesBandwidthLimitAndTunnel() throws {
+        let encoder = try VoiceEncoder(settings: .init(mode: .continuous, bitrate: 40_000, framesPerPacket: 2))
+        #expect(encoder.effectiveSettings.bitrate == 40_000)
+        encoder.setBandwidthLimit(32_000)
+        #expect(encoder.effectiveSettings.bitrate == 24_000)
+        #expect(encoder.effectiveSettings.framesPerPacket == 4)
+        #expect(encoder.settings.bitrate == 40_000)
+        encoder.setUsesTunnel(true)
+        #expect(encoder.effectiveSettings.bitrate == 21_000)
+
+        let sent = packets(encoder.process(sine(frequency: 440, samples: 480 * 40)))
+        #expect(sent.count == 10)
+        #expect(sent.allSatisfy { OpusDecoder.sampleCount(of: $0.payload) == 1_920 })
+        // Die Nutzlast folgt der gesenkten Bitrate (400 ms Audio, VBR-Spielraum).
+        let payloadBytes = sent.reduce(0) { $0 + $1.payload.count }
+        #expect(payloadBytes * 8 * 10 / 4 <= 21_000 * 13 / 10)
+
+        // Neue Einstellungen werden wieder begrenzt; ohne Grenze gilt die eingestellte Rate.
+        encoder.update(.init(mode: .continuous, bitrate: 64_000, framesPerPacket: 2))
+        #expect(encoder.effectiveSettings.bitrate == 21_000)
+        encoder.setBandwidthLimit(nil)
+        #expect(encoder.effectiveSettings == encoder.settings)
+        #expect(encoder.effectiveSettings.bitrate == 64_000)
+    }
+
     @Test func encodedAudioDecodesToTheSignal() throws {
         let encoder = try VoiceEncoder(settings: .init(mode: .continuous, bitrate: 64_000))
         let decoder = try OpusDecoder()
