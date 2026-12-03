@@ -18,6 +18,7 @@ let package = Package(
         .library(name: "MumbleTransport", targets: ["MumbleTransport"]),
         .library(name: "MumbleCrypto", targets: ["MumbleCrypto"]),
         .library(name: "MumbleAudio", targets: ["MumbleAudio"]),
+        .library(name: "MumbleClient", targets: ["MumbleClient"]),
     ],
     dependencies: [
         .package(url: "https://github.com/apple/swift-protobuf.git", from: "1.42.0"),
@@ -78,11 +79,18 @@ let package = Package(
             name: "MumbleTransport",
             dependencies: ["MumbleProtocol", "MumbleProto"]
         ),
+        // Fassade für die App: Control-Kanal, Sprachkanal (UDP/Tunnel),
+        // Zustand und Empfang zusammengeführt.
+        .target(
+            name: "MumbleClient",
+            dependencies: ["MumbleProto", "MumbleProtocol", "MumbleModel", "MumbleTransport",
+                           "MumbleCrypto", "MumbleAudio"]
+        ),
         // Sammelmodul für die App.
         .target(
             name: "MumbleKit",
             dependencies: ["MumbleProto", "MumbleProtocol", "MumbleModel", "MumbleTransport",
-                           "MumbleCrypto", "MumbleAudio"]
+                           "MumbleCrypto", "MumbleAudio", "MumbleClient"]
         ),
         .testTarget(
             name: "MumbleProtocolTests",
@@ -103,6 +111,10 @@ let package = Package(
         .testTarget(
             name: "MumbleAudioTests",
             dependencies: ["MumbleAudio", "MumbleProtocol"]
+        ),
+        .testTarget(
+            name: "MumbleClientTests",
+            dependencies: ["MumbleClient", "MumbleTransport", "MumbleCrypto", "MumbleProtocol", "MumbleModel", "MumbleProto"]
         ),
         .testTarget(
             name: "IntegrationTests",
