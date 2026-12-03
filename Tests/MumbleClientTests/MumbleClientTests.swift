@@ -116,4 +116,39 @@ struct MumbleClientTests {
         await #expect(throws: ClientError.disconnected("Server voll")) { try await client.waitUntilSynchronized() }
         await client.disconnect()
     }
+
+    @Test func failedAuthenticationEndsConnection() async throws {
+        let transport = SendFailingTransport()
+        let client = MumbleClient(controlTransport: transport, datagramTransport: nil,
+                                  configuration: ClientConfiguration(username: "DL4STE"))
+        await #expect(throws: TransportError.closed) { try await client.connect() }
+        #expect(await client.connectionState == .disconnected(reason: String(describing: TransportError.closed)))
+        await #expect(throws: ClientError.disconnected(String(describing: TransportError.closed))) {
+            try await client.waitUntilSynchronized(timeout: .milliseconds(200))
+        }
+        #expect(await transport.isClosed)
+        await client.disconnect()
+    }
+}
+
+/// Verbindet, kann aber nichts senden (etwa Abbruch direkt nach dem Handshake).
+private actor SendFailingTransport: ByteStreamTransport {
+    nonisolated let incoming: AsyncThrowingStream<[UInt8], any Error>
+    private let continuation: AsyncThrowingStream<[UInt8], any Error>.Continuation
+    private(set) var isClosed = false
+
+    init() {
+        (incoming, continuation) = AsyncThrowingStream.makeStream(of: [UInt8].self)
+    }
+
+    func connect() async throws {}
+
+    func send(_ bytes: [UInt8]) async throws {
+        throw TransportError.closed
+    }
+
+    func close() async {
+        isClosed = true
+        continuation.finish()
+    }
 }

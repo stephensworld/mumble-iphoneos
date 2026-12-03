@@ -109,13 +109,21 @@ public actor MumbleClient {
             throw error
         }
         startPumps()
-        try await control.authenticate(
-            username: configuration.username,
-            password: configuration.password,
-            tokens: configuration.tokens,
-            version: .client(release: configuration.release, os: configuration.os,
-                             osVersion: configuration.osVersion)
-        )
+        do {
+            try await control.authenticate(
+                username: configuration.username,
+                password: configuration.password,
+                tokens: configuration.tokens,
+                version: .client(release: configuration.release, os: configuration.os,
+                                 osVersion: configuration.osVersion)
+            )
+        } catch {
+            setState(.disconnected(reason: String(describing: error)))
+            for task in tasks { task.cancel() }
+            tasks.removeAll()
+            await control.close()
+            throw error
+        }
         setState(.synchronizing)
         startPinging()
     }
