@@ -84,7 +84,14 @@ public struct JitterBuffer: Sendable {
     /// Nächste erwartete Frame-Nummer während der Wiedergabe.
     public private(set) var nextFrame: UInt64 = 0
     private var concealedInRow = 0
+    /// Frame-Nummer hinter dem zuletzt abgespielten Paket, solange keine
+    /// Wiedergabe läuft. Ältere Pakete kommen nach dem Ende zu spät. Gilt
+    /// nur `resyncGap` Einheiten lang, falls ein Sender neu zu zählen beginnt.
+    private var finishedFrame: UInt64?
+    private var unitsSinceFinish = 0
     private var unitsSinceUnderrun = 0
+    /// Frame-Nummer hinter dem zuletzt abgespielten Paket.
+    private var lastPlayedEnd: UInt64?
 
     public init(configuration: Configuration = Configuration()) {
         self.configuration = configuration
@@ -109,6 +116,13 @@ public struct JitterBuffer: Sendable {
                 return
             }
         }
+        if !isPlaying, let finishedFrame, entry.frameNumber < finishedFrame,
+           finishedFrame - entry.frameNumber <= configuration.resyncGap {
+            // Rest der beendeten Übertragung: würde den nächsten Beginn
+            // vorverlegen und dort Verschleierung auslösen.
+            statistics.late += 1
+            return
+        }
         if entries.contains(where: { $0.frameNumber == entry.frameNumber }) {
             statistics.duplicates += 1
             return
@@ -125,11 +139,16 @@ public struct JitterBuffer: Sendable {
     /// Liefert, was in der nächsten Einheit abgespielt werden soll.
     public mutating func pull() -> Output {
         if !isPlaying {
+            if finishedFrame != nil {
+                unitsSinceFinish += 1
+                if unitsSinceFinish > Int(clamping: configuration.resyncGap) { finishedFrame = nil }
+            }
             guard let first = entries.first else { return .silence }
             guard bufferedUnits >= target || entries.contains(where: \.isTerminator) else { return .silence }
             isPlaying = true
             nextFrame = first.frameNumber
             concealedInRow = 0
+            finishedFrame = nil
         }
 
         // Verspätete Pakete verwerfen.
@@ -153,10 +172,15 @@ public struct JitterBuffer: Sendable {
             if first.frameNumber == nextFrame {
                 entries.removeFirst()
                 nextFrame = first.frameNumber + UInt64(first.units)
+                lastPlayedEnd = nextFrame
                 concealedInRow = 0
                 statistics.played += 1
                 noteGoodUnits(first.units)
-                if first.isTerminator { isPlaying = false }
+                if first.isTerminator {
+                    isPlaying = false
+                    finishedFrame = nextFrame
+                    unitsSinceFinish = 0
+                }
                 return .packet(first)
             }
             let gap = first.frameNumber - nextFrame
@@ -178,6 +202,8 @@ public struct JitterBuffer: Sendable {
             return .lost
         }
         isPlaying = false
+        finishedFrame = lastPlayedEnd
+        unitsSinceFinish = 0
         statistics.underruns += 1
         target = min(configuration.maximumTarget, target + 1)
         unitsSinceUnderrun = 0
@@ -189,6 +215,8 @@ public struct JitterBuffer: Sendable {
         entries.removeAll()
         isPlaying = false
         concealedInRow = 0
+        finishedFrame = nil
+        lastPlayedEnd = nil
     }
 
     private mutating func noteGoodUnits(_ units: Int) {

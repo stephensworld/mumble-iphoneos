@@ -91,6 +91,37 @@ struct JitterBufferTests {
         #expect(buffer.pull() == .silence)
     }
 
+    @Test func stalePacketsAfterTerminatorAreDropped() {
+        var buffer = JitterBuffer()
+        buffer.insert(entry(0))
+        buffer.insert(entry(2, terminator: true))
+        #expect(play(&buffer, units: 4) == [.packet(entry(0)), .packet(entry(2, terminator: true))])
+        #expect(!buffer.isPlaying)
+        // Nachzügler der beendeten Übertragung (etwa doppelt über UDP und Tunnel).
+        buffer.insert(entry(0))
+        buffer.insert(entry(2))
+        #expect(buffer.isEmpty)
+        #expect(buffer.statistics.late == 2)
+        // Die nächste Übertragung beginnt ohne Verschleierung.
+        for frame in stride(from: UInt64(10), through: 16, by: 2) { buffer.insert(entry(frame)) }
+        let outputs = play(&buffer, units: 8)
+        #expect(outputs.first == .packet(entry(10)))
+        #expect(!outputs.contains(.lost))
+        #expect(buffer.statistics.concealed == 0)
+    }
+
+    @Test func staleWindowAfterTerminatorExpires() {
+        var config = JitterBuffer.Configuration()
+        config.resyncGap = 10
+        var buffer = JitterBuffer(configuration: config)
+        buffer.insert(entry(6, terminator: true))
+        #expect(buffer.pull() == .packet(entry(6, terminator: true)))
+        for _ in 0..<11 { #expect(buffer.pull() == .silence) }
+        // Ein Sender, der neu zu zählen beginnt, wird wieder angenommen.
+        buffer.insert(entry(0, terminator: true))
+        #expect(buffer.pull() == .packet(entry(0, terminator: true)))
+    }
+
     @Test func underrunConcealsThenEndsAndGrowsTarget() {
         var config = JitterBuffer.Configuration()
         config.maximumConcealment = 3
