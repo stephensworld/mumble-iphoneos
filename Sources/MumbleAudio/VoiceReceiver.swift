@@ -111,12 +111,13 @@ public actor VoiceReceiver {
         speaker.context = packet.targetOrContext
         speaker.volume = packet.volumeAdjustment ?? 1
         let units = (samples + MumbleAudioFormat.samplesPerFrame - 1) / MumbleAudioFormat.samplesPerFrame
-        speaker.jitter.insert(JitterBuffer.Entry(
+        let ended = speaker.jitter.insert(JitterBuffer.Entry(
             frameNumber: packet.frameNumber,
             payload: packet.payload,
             units: units,
             isTerminator: packet.isTerminator
         ))
+        if ended { endTalking(session: packet.senderSession, speaker: speaker) }
     }
 
     /// Endmarke ohne Audiodaten: Ist nichts mehr gepuffert, endet die

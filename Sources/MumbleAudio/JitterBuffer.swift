@@ -104,8 +104,13 @@ public struct JitterBuffer: Sendable {
     public var isEmpty: Bool { entries.isEmpty }
 
     /// Nimmt ein empfangenes Paket auf.
-    public mutating func insert(_ entry: Entry) {
+    /// - Returns: `true`, wenn eine verspätete Endmarke die Übertragung
+    ///   sofort beendet hat (siehe `endTransmission()`).
+    @discardableResult
+    public mutating func insert(_ entry: Entry) -> Bool {
+        var entry = entry
         statistics.received += 1
+        if entry.isTerminator { alignTerminator(&entry) }
         if isPlaying && entry.frameNumber < nextFrame {
             if nextFrame - entry.frameNumber > configuration.resyncGap {
                 // Der Sender hat neu zu zählen begonnen.
@@ -113,7 +118,9 @@ public struct JitterBuffer: Sendable {
                 isPlaying = false
             } else {
                 statistics.late += 1
-                return
+                // Eine zu spät gekommene Endmarke beendet die Übertragung
+                // trotzdem, statt sie bis zur Höchstdauer zu verschleiern.
+                return entry.isTerminator ? endTransmission() : false
             }
         }
         if !isPlaying, let finishedFrame, entry.frameNumber < finishedFrame,
@@ -121,11 +128,11 @@ public struct JitterBuffer: Sendable {
             // Rest der beendeten Übertragung: würde den nächsten Beginn
             // vorverlegen und dort Verschleierung auslösen.
             statistics.late += 1
-            return
+            return false
         }
         if entries.contains(where: { $0.frameNumber == entry.frameNumber }) {
             statistics.duplicates += 1
-            return
+            return false
         }
         let index = entries.firstIndex { $0.frameNumber > entry.frameNumber } ?? entries.endIndex
         entries.insert(entry, at: index)
@@ -134,6 +141,28 @@ public struct JitterBuffer: Sendable {
             statistics.dropped += 1
             if isPlaying, let first = entries.first { nextFrame = max(nextFrame, first.frameNumber) }
         }
+        return false
+    }
+
+    /// Rückt eine Endmarke hinter das vorige Paket, wenn sie es überlappt.
+    ///
+    /// Der Sender füllt das letzte Paket mit Stille auf die übliche Länge
+    /// auf. MumbleKit (die bisherige iOS-App) zählt diese Auffüllung nicht
+    /// mit, die Frame-Nummer der Endmarke liegt dann um die aufgefüllten
+    /// Einheiten zu früh, mitten im vorigen Paket. Ohne Korrektur würde die
+    /// Endmarke als verspätet verworfen und das Ende verschleiert.
+    private func alignTerminator(_ entry: inout Entry) {
+        let expected: UInt64?
+        if let last = entries.last {
+            expected = last.frameNumber + UInt64(last.units)
+        } else if isPlaying {
+            expected = nextFrame
+        } else {
+            expected = nil
+        }
+        guard let expected, entry.frameNumber < expected,
+              expected - entry.frameNumber < UInt64(entry.units) else { return }
+        entry.frameNumber = expected
     }
 
     /// Liefert, was in der nächsten Einheit abgespielt werden soll.

@@ -231,4 +231,54 @@ struct JitterBufferTests {
         #expect(played == 100)
         #expect(buffer.statistics.late == 0)
     }
+    /// MumbleKit zählt die Auffüllung des letzten Pakets nicht mit: Bei
+    /// 20-ms-Paketen trägt die Endmarke die Nummer des vorigen Pakets plus
+    /// eins. Sie darf weder verworfen noch das Ende verschleiert werden.
+    @Test func overlappingTerminatorFromMumbleKitEndsCleanly() {
+        var buffer = JitterBuffer()
+        for frame in stride(from: UInt64(100), to: 110, by: 2) { buffer.insert(entry(frame)) }
+        buffer.insert(entry(109, terminator: true))
+        let outputs = play(&buffer, units: 30)
+        let packets = outputs.compactMap { output -> JitterBuffer.Entry? in
+            if case .packet(let e) = output { return e }
+            return nil
+        }
+        #expect(packets.count == 6)
+        #expect(packets.last?.isTerminator == true)
+        #expect(packets.last?.frameNumber == 110)
+        #expect(!outputs.contains(.lost))
+        #expect(!outputs.contains(.ended))
+        #expect(buffer.statistics.concealed == 0)
+        #expect(!buffer.isPlaying)
+    }
+
+    /// Kommt die überlappende Endmarke erst, wenn das vorige Paket schon
+    /// gespielt ist, endet die Übertragung ebenfalls sofort.
+    @Test func lateOverlappingTerminatorEndsImmediately() {
+        var buffer = JitterBuffer()
+        buffer.insert(entry(0))
+        buffer.insert(entry(2))
+        _ = play(&buffer, units: 4)
+        #expect(buffer.isPlaying)
+        let endedAt3 = buffer.insert(entry(3, terminator: true))
+        #expect(!endedAt3)
+        // Die Endmarke wurde auf 4 gelegt und wird als Ende gespielt.
+        guard case .packet(let last) = buffer.pull() else {
+            Issue.record("Endmarke nicht gespielt")
+            return
+        }
+        #expect(last.frameNumber == 4 && last.isTerminator)
+        #expect(!buffer.isPlaying)
+
+        var other = JitterBuffer()
+        other.insert(entry(0))
+        other.insert(entry(2))
+        _ = play(&other, units: 5)
+        // Eine Einheit verschleiert, nun liegt die Endmarke ganz zurück.
+        let ended = other.insert(entry(3, terminator: true))
+        #expect(ended)
+        #expect(!other.isPlaying)
+        #expect(other.pull() == .silence)
+    }
 }
+
