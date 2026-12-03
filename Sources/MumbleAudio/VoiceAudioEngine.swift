@@ -61,6 +61,19 @@ public actor VoiceAudioEngine {
         case error(String)
     }
 
+    /// Wartezeit nach einer Konfigurationsänderung, bevor neu aufgebaut
+    /// wird; weitere Änderungen in dieser Zeit fassen sich zusammen.
+    public static let configurationChangeDelay: Duration = .milliseconds(300)
+    /// Mindestabstand zwischen zwei automatischen Neuaufbauten.
+    public static let minimumRebuildInterval: Duration = .seconds(1)
+    /// Höchstens so viele automatische Neuaufbauten in `rebuildBurstWindow`;
+    /// danach nur noch über `restart()`, damit keine Schleife entsteht.
+    public static let maximumRebuildBurst = 3
+    public static let rebuildBurstWindow: Duration = .seconds(10)
+    /// So lange nach der eigenen Einrichtung (Voice Processing, Start)
+    /// gelten Konfigurationsänderungen als selbst ausgelöst.
+    static let ownChangeGrace: Duration = .milliseconds(500)
+
     /// Höchstzahl eingereihter, noch nicht gespielter Puffer pro Sprecher.
     /// Wächst die Warteschlange darüber (Taktdrift), werden Frames verworfen.
     public static let maximumQueuedBuffers = 15
@@ -84,6 +97,40 @@ public actor VoiceAudioEngine {
     private var sinkNode: AVAudioSinkNode?
     private var volume: Float = 1
     private var interrupted = false
+    /// Läuft während der eigenen Einrichtung; der Beobachter prüft ihn
+    /// synchron auf dem meldenden Thread.
+    private let setupGuard = SetupGuard()
+    /// Entprellter Neuaufbau nach einer Konfigurationsänderung.
+    private var pendingRebuild: Task<Void, Never>?
+    /// Zeitpunkte der automatischen Neuaufbauten (für Mindestabstand und
+    /// Begrenzung).
+    private var automaticRebuilds: [ContinuousClock.Instant] = []
+
+    /// Markiert die eigene Einrichtung der Engine. Konfigurationsänderungen,
+    /// die währenddessen oder kurz danach gemeldet werden (etwa durch
+    /// `setVoiceProcessingEnabled`), lösen keinen Neuaufbau aus.
+    private final class SetupGuard: @unchecked Sendable {
+        private let lock = NSLock()
+        private var depth = 0
+        private var quietUntil: ContinuousClock.Instant?
+
+        func begin() { lock.lock(); depth += 1; lock.unlock() }
+
+        func end(grace: Duration) {
+            lock.lock()
+            depth = max(0, depth - 1)
+            quietUntil = .now + grace
+            lock.unlock()
+        }
+
+        var isQuiet: Bool {
+            lock.lock()
+            defer { lock.unlock() }
+            if depth > 0 { return true }
+            if let quietUntil, ContinuousClock.now < quietUntil { return true }
+            return false
+        }
+    }
 
     private struct Player {
         let node: AVAudioPlayerNode
@@ -155,6 +202,8 @@ public actor VoiceAudioEngine {
         captureStopped = nil
         for observer in observers { NotificationCenter.default.removeObserver(observer) }
         observers.removeAll()
+        pendingRebuild?.cancel()
+        pendingRebuild = nil
         tearDownGraph()
         engine.stop()
         isRunning = false
@@ -231,6 +280,8 @@ public actor VoiceAudioEngine {
     }
 
     private func startEngine() throws {
+        setupGuard.begin()
+        defer { setupGuard.end(grace: Self.ownChangeGrace) }
         do {
             try configureSession()
             if isCapturing { try setUpCapture() }
@@ -251,6 +302,8 @@ public actor VoiceAudioEngine {
     /// Baut die Engine neu auf (neues Objekt): nötig, um Voice Processing
     /// ein- oder auszuschalten und nach Format- oder Dienstwechseln.
     private func rebuildEngine() throws {
+        pendingRebuild?.cancel()
+        pendingRebuild = nil
         stopCaptureInternal(notify: false)
         tearDownGraph()
         engine.stop()
@@ -367,7 +420,7 @@ public actor VoiceAudioEngine {
         let center = NotificationCenter.default
         // Geräte- oder Formatwechsel hält die Engine an.
         observers.append(center.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine,
-                                            queue: nil, using: Self.handler(self) { await $0.configurationChanged() }))
+                                            queue: nil, using: Self.configurationHandler(self, guard: setupGuard)))
 #if os(iOS)
         observers.append(center.addObserver(forName: AVAudioSession.interruptionNotification, object: nil,
                                             queue: nil, using: Self.interruptionHandler(self)))
@@ -387,6 +440,20 @@ public actor VoiceAudioEngine {
         { [weak engine] _ in
             guard let engine else { return }
             Task { await action(engine) }
+        }
+    }
+
+    /// Verwirft Meldungen aus der eigenen Einrichtung sofort (synchron auf
+    /// dem meldenden Thread) und merkt sich, zu welcher Engine die Meldung
+    /// gehört, damit verspätete Meldungen einer ersetzten Engine nichts
+    /// auslösen.
+    private nonisolated static func configurationHandler(
+        _ engine: VoiceAudioEngine, guard setupGuard: SetupGuard
+    ) -> @Sendable (Notification) -> Void {
+        { [weak engine] notification in
+            guard !setupGuard.isQuiet, let object = notification.object as AnyObject? else { return }
+            let id = ObjectIdentifier(object)
+            Task { await engine?.configurationChanged(engineID: id) }
         }
     }
 
@@ -446,11 +513,52 @@ public actor VoiceAudioEngine {
 #endif
 
     /// Neues Format nach Routenwechsel: Graph mit passendem Aufnahmeformat
-    /// neu aufbauen.
-    private func configurationChanged() {
-        guard !interrupted, consumeTask != nil || isCapturing else { return }
+    /// neu aufbauen. Entprellt: Mehrere Meldungen kurz hintereinander
+    /// führen zu einem Neuaufbau, frühestens `minimumRebuildInterval` nach
+    /// dem letzten.
+    private func configurationChanged(engineID: ObjectIdentifier) {
+        guard engineID == ObjectIdentifier(engine), !setupGuard.isQuiet,
+              !interrupted, consumeTask != nil || isCapturing else { return }
+        var delay = Self.configurationChangeDelay
+        if let last = automaticRebuilds.last {
+            let earliest = last + Self.minimumRebuildInterval
+            let wait = earliest - ContinuousClock.now
+            if wait > delay { delay = wait }
+        }
+        pendingRebuild?.cancel()
+        pendingRebuild = Task { [weak self] in
+            do { try await Task.sleep(for: delay) } catch { return }
+            await self?.rebuildAfterConfigurationChange()
+        }
+    }
+
+    private func rebuildAfterConfigurationChange() {
+        guard !Task.isCancelled else { return }
+        pendingRebuild = nil
+        guard !setupGuard.isQuiet, !interrupted, consumeTask != nil || isCapturing else { return }
+        // Läuft die Engine noch, war es keine Änderung, die sie angehalten
+        // hat (etwa die eigene Voice-Processing-Aktivierung): nichts tun.
+        guard !engine.isRunning else { return }
+        guard allowAutomaticRebuild() else { return }
         if isCapturing { captureStopped?() }
         if (try? rebuildEngine()) != nil { eventContinuation.yield(.rebuilt) }
+    }
+
+    /// Mindestabstand und Höchstzahl automatischer Neuaufbauten; vermerkt
+    /// den Neuaufbau, wenn er erlaubt ist.
+    private func allowAutomaticRebuild() -> Bool {
+        let now = ContinuousClock.now
+        automaticRebuilds.removeAll { now - $0 > Self.rebuildBurstWindow }
+        if let last = automaticRebuilds.last, now - last < Self.minimumRebuildInterval { return false }
+        guard automaticRebuilds.count < Self.maximumRebuildBurst else {
+            if automaticRebuilds.count == Self.maximumRebuildBurst {
+                automaticRebuilds.append(now)   // nur einmal melden
+                eventContinuation.yield(.error("Audio-Engine wiederholt neu aufgebaut; bitte neu starten"))
+            }
+            return false
+        }
+        automaticRebuilds.append(now)
+        return true
     }
 
     private func mediaServicesReset() {
@@ -463,6 +571,7 @@ public actor VoiceAudioEngine {
     /// Unterbrechung ohne automatische Fortsetzung.
     public func restart() throws {
         interrupted = false
+        automaticRebuilds.removeAll()
         try rebuildEngine()
     }
 }
