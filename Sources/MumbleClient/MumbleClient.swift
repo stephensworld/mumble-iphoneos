@@ -64,12 +64,16 @@ public enum ConnectionState: Sendable, Equatable {
 /// try await client.connect()
 /// for await state in await client.session.snapshots() { … }
 /// for await frame in client.voiceFrames { … }   // PCM pro Sprecher
+/// client.processMicrophone(samples)              // 48 kHz mono
+/// client.setTransmitting(true)                   // Sprechtaste
 /// ```
 public actor MumbleClient {
     public let session = ServerSession()
     public let receiver: VoiceReceiver
     public let voice: VoiceChannel
     public let configuration: ClientConfiguration
+    /// Kodierung und Sendeentscheidung für das Mikrofon.
+    public nonisolated let transmitter: VoiceTransmitter
 
     /// Dekodierte Sprache aller Sprecher im 10-ms-Takt.
     public nonisolated var voiceFrames: AsyncStream<DecodedVoiceFrame> { receiver.frames }
@@ -87,11 +91,19 @@ public actor MumbleClient {
     private let statesContinuation: AsyncStream<ConnectionState>.Continuation
     private var tasks: [Task<Void, Never>] = []
     private var pingTask: Task<Void, Never>?
+    /// Eigene Stummschaltung vor „selbst taub“.
+    private var mutedBeforeDeaf = false
 
     public init(controlTransport: any ByteStreamTransport,
                 datagramTransport: (any DatagramTransport)?,
                 configuration: ClientConfiguration,
-                jitterConfiguration: JitterBuffer.Configuration = .init()) {
+                jitterConfiguration: JitterBuffer.Configuration = .init(),
+                transmitSettings: TransmitSettings = .init()) {
+        do {
+            transmitter = try VoiceTransmitter(settings: transmitSettings)
+        } catch {
+            preconditionFailure("Opus-Encoder nicht verfügbar: \(error)")
+        }
         control = ControlConnection(transport: controlTransport)
         self.controlTransport = controlTransport
         voice = VoiceChannel(datagram: datagramTransport)
@@ -149,6 +161,7 @@ public actor MumbleClient {
 
     /// Trennt die Verbindung.
     public func disconnect() async {
+        transmitter.close()
         pingTask?.cancel()
         for task in tasks { task.cancel() }
         tasks.removeAll()
@@ -184,6 +197,73 @@ public actor MumbleClient {
 
     public func voiceStatus() async -> VoiceStatus {
         await voice.status()
+    }
+
+    // MARK: Senden
+
+    /// Aufgenommene Samples (48 kHz mono, -1…1) aus der Aufnahme. Darf von
+    /// jedem Thread aus aufgerufen werden, gedacht für die serielle Queue
+    /// der Aufnahme. Pakete gehen über UDP oder den Tunnel hinaus.
+    public nonisolated func processMicrophone(_ samples: [Float]) {
+        transmitter.process(samples)
+    }
+
+    /// Sprechtaste gedrückt (`true`) oder losgelassen. Wirkt im Modus
+    /// `pushToTalk`.
+    public nonisolated func setTransmitting(_ pressed: Bool) {
+        transmitter.setPushToTalk(pressed)
+    }
+
+    /// Sprechtaste drücken.
+    public nonisolated func pressPushToTalk() { setTransmitting(true) }
+
+    /// Sprechtaste loslassen.
+    public nonisolated func releasePushToTalk() { setTransmitting(false) }
+
+    /// Sendemodus, Bitrate, Paketlänge, Schwellen der Sprachaktivierung.
+    public nonisolated var transmitSettings: TransmitSettings {
+        get { transmitter.settings }
+        set { transmitter.settings = newValue }
+    }
+
+    /// Wechselt den Sendemodus.
+    public nonisolated func setTransmitMode(_ mode: TransmitMode) {
+        transmitter.settings.mode = mode
+    }
+
+    /// Beendet eine laufende eigene Übertragung mit Endmarke, etwa wenn
+    /// die Aufnahme unterbrochen wird.
+    public nonisolated func endTransmission() {
+        transmitter.finish()
+    }
+
+    /// Selbst stumm schalten oder aufheben. Wie im Desktop-Client hebt das
+    /// Aufheben auch „selbst taub“ auf.
+    public func setSelfMute(_ muted: Bool) async throws {
+        guard let own = await session.state.ownUser else { throw ClientError.notSynchronized }
+        var state = MumbleProto_UserState()
+        state.session = own.session
+        state.selfMute = muted
+        if !muted && own.isSelfDeafened { state.selfDeaf = false }
+        try await control.send(.userState(state))
+        transmitter.setMuted(muted || own.isMuted || own.isSuppressed)
+    }
+
+    /// Selbst taub schalten oder aufheben. Taub schließt stumm ein; beim
+    /// Aufheben gilt wieder die Stummschaltung von vorher.
+    public func setSelfDeaf(_ deafened: Bool) async throws {
+        guard let own = await session.state.ownUser else { throw ClientError.notSynchronized }
+        var state = MumbleProto_UserState()
+        state.session = own.session
+        state.selfDeaf = deafened
+        if deafened {
+            if !own.isSelfDeafened { mutedBeforeDeaf = own.isSelfMuted }
+            state.selfMute = true
+        } else if own.isSelfDeafened {
+            state.selfMute = mutedBeforeDeaf
+        }
+        try await control.send(.userState(state))
+        transmitter.setMuted(state.selfMute || own.isMuted || own.isSuppressed)
     }
 
     // MARK: Intern
@@ -222,6 +302,16 @@ public actor MumbleClient {
         })
         tasks.append(Task {
             for await request in voice.controlRequests { try? await control.send(request) }
+        })
+        let transmitter = self.transmitter
+        tasks.append(Task {
+            for await packet in transmitter.packets { await voice.send(packet) }
+        })
+        tasks.append(Task {
+            for await active in transmitter.transmitStates {
+                guard let own = await session.state.ownSession else { continue }
+                await session.setTalking(own, active, context: AudioContext.normal)
+            }
         })
     }
 
@@ -263,9 +353,17 @@ public actor MumbleClient {
         }
 
         let events = await session.handle(message)
+        if case .userState(let state) = message, let own = await session.state.ownUser,
+           state.session == own.session {
+            // Stumm (selbst, vom Server oder unterdrückt): nichts senden.
+            transmitter.setMuted(own.isSelfMuted || own.isMuted || own.isSuppressed)
+        }
         for event in events {
             switch event {
             case .synchronized:
+                if let own = await session.state.ownUser {
+                    transmitter.setMuted(own.isSelfMuted || own.isMuted || own.isSuppressed)
+                }
                 setState(.connected)
                 await receiver.start()
                 await voice.startUDP()
