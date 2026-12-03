@@ -36,6 +36,9 @@ struct ServerView: View {
                 }
             }
         }
+        .safeAreaInset(edge: .bottom) {
+            if model.connectionState == .connected { TransmitPanel() }
+        }
         .navigationTitle(model.server.rootChannel?.name ?? "Verbinde …")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

@@ -17,7 +17,7 @@ settings:
     SWIFT_VERSION: "6.0"
     CODE_SIGN_STYLE: Automatic
     DEVELOPMENT_TEAM: ""
-    MARKETING_VERSION: "0.2.0"
+    MARKETING_VERSION: "0.3.0"
     CURRENT_PROJECT_VERSION: "1"
 
 packages:
@@ -55,8 +55,8 @@ targets:
         # Sprache weiter hören, wenn die App im Hintergrund ist.
         UIBackgroundModes:
           - audio
-        # Für das Senden ab Meilenstein 3; jetzt noch nicht abgefragt.
-        NSMicrophoneUsageDescription: Die App überträgt deine Stimme in den Mumble-Kanal, wenn du sendest.
+        # Abgefragt beim ersten Verbinden; ohne Erlaubnis nur Empfang.
+        NSMicrophoneUsageDescription: Die App überträgt deine Stimme in den Mumble-Kanal, wenn du sendest (Sprechtaste, Sprachaktivierung oder Dauersenden).
         NSLocalNetworkUsageDescription: Die App verbindet sich mit Mumble-Servern, auch im lokalen Netz.
     settings:
       base:
