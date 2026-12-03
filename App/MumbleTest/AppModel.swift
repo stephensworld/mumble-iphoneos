@@ -64,6 +64,12 @@ final class AppModel {
     /// Mikrofonpegel in dBFS.
     private(set) var inputLevel: Float = -96
     private(set) var microphoneAvailable = false
+    /// Tatsächlich verwendete Bitrate und Paketlänge nach der
+    /// Bandbreitengrenze des Servers (`nil`: nicht verbunden).
+    private(set) var effectiveBitrate: Int?
+    private(set) var effectivePacketMilliseconds: Int?
+    /// Bandbreitengrenze des Servers in Bit/s.
+    private(set) var bandwidthLimit: Int?
 
     var isSelfMuted: Bool { server.ownUser?.isSelfMuted ?? false }
     var isSelfDeafened: Bool { server.ownUser?.isSelfDeafened ?? false }
@@ -191,6 +197,12 @@ final class AppModel {
                 self.inputLevel = client.transmitter.level
                 let active = client.transmitter.isTransmitting
                 if active != self.isTransmitting { self.isTransmitting = active }
+                let effective = client.effectiveTransmitSettings
+                if effective.bitrate != self.effectiveBitrate { self.effectiveBitrate = effective.bitrate }
+                let packetMs = effective.framesPerPacket * 10
+                if packetMs != self.effectivePacketMilliseconds { self.effectivePacketMilliseconds = packetMs }
+                let limit = client.transmitter.bandwidthLimit
+                if limit != self.bandwidthLimit { self.bandwidthLimit = limit }
             }
         })
         tasks.append(Task {
@@ -330,6 +342,9 @@ final class AppModel {
         isTransmitting = false
         microphoneAvailable = false
         inputLevel = -96
+        effectiveBitrate = nil
+        effectivePacketMilliseconds = nil
+        bandwidthLimit = nil
         guard client != nil || output != nil else { return }
         Task {
             client?.setTransmitting(false)

@@ -113,6 +113,11 @@ das Mikrofonformat.
    Klatscher (Ziel unter 250 ms).
 10. **Bitrate und Paketlänge** in den Einstellungen ändern (z. B. 24 kbit/s,
     60 ms): Der Desktop-Client hört weiter ohne Aussetzer.
+11. **Bandbreitengrenze:** Auf dem Server `bandwidth=32000` setzen (in der
+    `mumble-server.ini`, Server neu starten) und neu verbinden. In den
+    Sendeeinstellungen steht dann „Grenze des Servers 32 kbit/s“ und
+    „Effektiv 24 kbit/s, 40 ms“ (über den Tunnel 21 kbit/s); der
+    Desktop-Client hört weiter ohne Aussetzer.
 
 ## 6. Fehler und Protokolle zurückmelden
 

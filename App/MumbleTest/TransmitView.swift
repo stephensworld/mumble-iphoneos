@@ -159,13 +159,23 @@ struct TransmitSettingsView: View {
         @Bindable var model = model
         NavigationStack {
             Form {
-                Section("Opus") {
+                Section {
                     Picker("Bitrate", selection: $model.bitrateKbps) {
                         ForEach([16, 24, 32, 40, 48, 64, 96], id: \.self) { Text("\($0) kbit/s").tag($0) }
                     }
                     Picker("Paketlänge", selection: $model.packetMilliseconds) {
                         ForEach([10, 20, 40, 60], id: \.self) { Text("\($0) ms").tag($0) }
                     }
+                    if let bitrate = model.effectiveBitrate, let packet = model.effectivePacketMilliseconds {
+                        LabeledContent("Effektiv", value: String(format: "%.0f kbit/s, %ld ms", Double(bitrate) / 1_000, packet))
+                    }
+                    if let limit = model.bandwidthLimit {
+                        LabeledContent("Grenze des Servers", value: String(format: "%.0f kbit/s", Double(limit) / 1_000))
+                    }
+                } header: {
+                    Text("Opus")
+                } footer: {
+                    Text("Liegen Bitrate und Paket-Overhead über der Grenze des Servers, werden Pakete länger und die Bitrate sinkt automatisch.")
                 }
                 Section {
                     VStack(alignment: .leading) {
