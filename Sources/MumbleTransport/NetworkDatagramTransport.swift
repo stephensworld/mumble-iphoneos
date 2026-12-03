@@ -18,6 +18,9 @@ public final class NetworkDatagramTransport: DatagramTransport, @unchecked Senda
     private var connectContinuation: CheckedContinuation<Void, any Error>?
     private var didStart = false
 
+    /// Eine Empfangsschleife läuft. Nur auf `queue` benutzt.
+    private var isReceiving = false
+
     public init(host: String, port: UInt16 = NetworkTransport.defaultPort) {
         (incoming, incomingContinuation) = AsyncStream.makeStream(of: [UInt8].self,
                                                                   bufferingPolicy: .bufferingNewest(256))
@@ -72,7 +75,11 @@ public final class NetworkDatagramTransport: DatagramTransport, @unchecked Senda
         switch state {
         case .ready:
             resumeConnect(with: .success(()))
-            receiveNext()
+            // `.ready` kann nach `.waiting` erneut kommen; nur eine Schleife.
+            if !isReceiving {
+                isReceiving = true
+                receiveNext()
+            }
         case .waiting(let error):
             resumeConnect(with: .failure(error))
         case .failed(let error):
@@ -98,7 +105,10 @@ public final class NetworkDatagramTransport: DatagramTransport, @unchecked Senda
                 // Einzelne Fehler (etwa ICMP "Port nicht erreichbar") beenden
                 // UDP nicht; weiterlesen nur, solange die Verbindung steht.
                 // Abbruch und Fehlschlag meldet `handle(state:)`.
-                guard case .ready = self.connection.state else { return }
+                guard case .ready = self.connection.state else {
+                    self.isReceiving = false
+                    return
+                }
                 self.queue.asyncAfter(deadline: .now() + .milliseconds(100)) { self.receiveNext() }
                 return
             }
