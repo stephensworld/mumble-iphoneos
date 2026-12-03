@@ -17,6 +17,7 @@ let package = Package(
         .library(name: "MumbleModel", targets: ["MumbleModel"]),
         .library(name: "MumbleTransport", targets: ["MumbleTransport"]),
         .library(name: "MumbleCrypto", targets: ["MumbleCrypto"]),
+        .library(name: "MumbleAudio", targets: ["MumbleAudio"]),
     ],
     dependencies: [
         .package(url: "https://github.com/apple/swift-protobuf.git", from: "1.42.0"),
@@ -66,6 +67,12 @@ let package = Package(
                 .product(name: "CryptoExtras", package: "swift-crypto", condition: .when(platforms: [.linux])),
             ]
         ),
+        // Opus-Wrapper, Jitterpuffer, Empfang pro Sprecher, Ausgabe über
+        // AVAudioEngine (nur Apple).
+        .target(
+            name: "MumbleAudio",
+            dependencies: ["COpus", "MumbleProtocol"]
+        ),
         // Transport-Abstraktion, Network.framework-Implementierung (nur Apple).
         .target(
             name: "MumbleTransport",
@@ -74,7 +81,8 @@ let package = Package(
         // Sammelmodul für die App.
         .target(
             name: "MumbleKit",
-            dependencies: ["MumbleProto", "MumbleProtocol", "MumbleModel", "MumbleTransport", "MumbleCrypto"]
+            dependencies: ["MumbleProto", "MumbleProtocol", "MumbleModel", "MumbleTransport",
+                           "MumbleCrypto", "MumbleAudio"]
         ),
         .testTarget(
             name: "MumbleProtocolTests",
@@ -91,6 +99,10 @@ let package = Package(
         .testTarget(
             name: "MumbleCryptoTests",
             dependencies: ["MumbleCrypto"]
+        ),
+        .testTarget(
+            name: "MumbleAudioTests",
+            dependencies: ["MumbleAudio", "MumbleProtocol"]
         ),
         .testTarget(
             name: "IntegrationTests",

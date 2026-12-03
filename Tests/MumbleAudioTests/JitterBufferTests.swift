@@ -1,0 +1,181 @@
+// Copyright (C) 2026 Stephan Eichmeier, DL4STE
+// SPDX-License-Identifier: BSD-3-Clause
+
+import Testing
+@testable import MumbleAudio
+
+private func entry(_ frame: UInt64, units: Int = 2, terminator: Bool = false) -> JitterBuffer.Entry {
+    JitterBuffer.Entry(frameNumber: frame, payload: [UInt8(truncatingIfNeeded: frame)], units: units,
+                       isTerminator: terminator)
+}
+
+/// Zieht `count` Einheiten; ein Paket mit 2 Einheiten deckt zwei Abrufe ab,
+/// wie im Takt des `VoiceReceiver`.
+private func play(_ buffer: inout JitterBuffer, units count: Int) -> [JitterBuffer.Output] {
+    var outputs: [JitterBuffer.Output] = []
+    var ahead = 0
+    for _ in 0..<count {
+        ahead = max(0, ahead - 1)
+        while ahead < 1 {
+            let output = buffer.pull()
+            outputs.append(output)
+            switch output {
+            case .packet(let e): ahead += e.units
+            case .lost: ahead += 1
+            case .silence, .ended: ahead = 1
+            }
+        }
+    }
+    return outputs
+}
+
+@Suite("Jitterpuffer")
+struct JitterBufferTests {
+    @Test func waitsForTargetThenPlaysInOrder() {
+        var buffer = JitterBuffer()   // Ziel 4 Einheiten = zwei 20-ms-Pakete
+        buffer.insert(entry(10))
+        #expect(buffer.pull() == .silence)
+        buffer.insert(entry(12))
+        #expect(buffer.pull() == .packet(entry(10)))
+        #expect(buffer.pull() == .packet(entry(12)))
+        #expect(buffer.isPlaying)
+    }
+
+    @Test func reordersPackets() {
+        var buffer = JitterBuffer()
+        buffer.insert(entry(4))
+        buffer.insert(entry(2))
+        buffer.insert(entry(0))
+        #expect(buffer.pull() == .packet(entry(0)))
+        #expect(buffer.pull() == .packet(entry(2)))
+        #expect(buffer.pull() == .packet(entry(4)))
+    }
+
+    @Test func gapIsConcealedUnitByUnit() {
+        var buffer = JitterBuffer()
+        buffer.insert(entry(0))
+        buffer.insert(entry(4))       // 2 fehlt
+        #expect(buffer.pull() == .packet(entry(0)))
+        #expect(buffer.pull() == .lost)
+        #expect(buffer.pull() == .lost)
+        #expect(buffer.pull() == .packet(entry(4)))
+        #expect(buffer.statistics.concealed == 2)
+    }
+
+    @Test func latePacketsAreDropped() {
+        var buffer = JitterBuffer()
+        buffer.insert(entry(0))
+        buffer.insert(entry(4))
+        _ = buffer.pull()
+        _ = buffer.pull()
+        _ = buffer.pull()
+        _ = buffer.pull()             // 4 gespielt, nächstes ist 6
+        buffer.insert(entry(2))
+        #expect(buffer.statistics.late == 1)
+        #expect(buffer.isEmpty)
+    }
+
+    @Test func duplicatesAreIgnored() {
+        var buffer = JitterBuffer()
+        buffer.insert(entry(0))
+        buffer.insert(entry(0))
+        #expect(buffer.entries.count == 1)
+        #expect(buffer.statistics.duplicates == 1)
+    }
+
+    @Test func terminatorEndsTransmissionWithoutWaitingForTarget() {
+        var buffer = JitterBuffer()
+        buffer.insert(entry(0, terminator: true))
+        #expect(buffer.pull() == .packet(entry(0, terminator: true)))
+        #expect(!buffer.isPlaying)
+        #expect(buffer.pull() == .silence)
+    }
+
+    @Test func underrunConcealsThenEndsAndGrowsTarget() {
+        var config = JitterBuffer.Configuration()
+        config.maximumConcealment = 3
+        var buffer = JitterBuffer(configuration: config)
+        buffer.insert(entry(0))
+        buffer.insert(entry(2))
+        #expect(play(&buffer, units: 4).count == 2)
+        #expect(buffer.pull() == .lost)
+        #expect(buffer.pull() == .lost)
+        #expect(buffer.pull() == .lost)
+        #expect(buffer.pull() == .ended)
+        #expect(buffer.target == 5)
+        #expect(buffer.statistics.underruns == 1)
+        // Neue Pakete werden wieder vorgepuffert.
+        buffer.insert(entry(20))
+        buffer.insert(entry(22))
+        #expect(buffer.pull() == .silence)
+        buffer.insert(entry(24))
+        #expect(buffer.pull() == .packet(entry(20)))
+    }
+
+    @Test func largeJumpResynchronizes() {
+        var buffer = JitterBuffer()
+        buffer.insert(entry(0))
+        buffer.insert(entry(2))
+        _ = buffer.pull()
+        _ = buffer.pull()
+        buffer.insert(entry(5_000))
+        #expect(buffer.pull() == .packet(entry(5_000)))
+        // Neu beginnende Zählung (deutlich kleinere Nummer).
+        buffer.insert(entry(0))
+        buffer.insert(entry(2))
+        #expect(buffer.pull() == .packet(entry(0)))
+    }
+
+    @Test func excessBacklogIsTrimmed() {
+        var buffer = JitterBuffer()
+        for i in 0..<30 { buffer.insert(entry(UInt64(i * 2))) }   // 60 Einheiten
+        guard case .packet(let first) = buffer.pull() else {
+            Issue.record("kein Paket")
+            return
+        }
+        #expect(first.frameNumber > 0)
+        #expect(buffer.bufferedUnits <= 2 * buffer.target + 10)
+    }
+
+    @Test func targetShrinksAfterStablePlayback() {
+        var config = JitterBuffer.Configuration(initialTarget: 6, shrinkAfter: 20)
+        config.minimumTarget = 2
+        var buffer = JitterBuffer(configuration: config)
+        var frame: UInt64 = 0
+        for _ in 0..<3 { buffer.insert(entry(frame)); frame += 2 }
+        for _ in 0..<20 {
+            _ = buffer.pull()
+            buffer.insert(entry(frame)); frame += 2
+        }
+        #expect(buffer.target < 6)
+    }
+
+    @Test func steadyStreamWithJitterHasNoLosses() {
+        // 20-ms-Pakete, Ankunft um bis zu 30 ms verschoben, Abruf alle 10 ms.
+        var buffer = JitterBuffer()
+        let delays = [0, 3, 1, 2, 0, 3, 3, 0, 1, 2]   // in Einheiten
+        var arrivals: [(at: Int, frame: UInt64)] = []
+        for i in 0..<100 {
+            arrivals.append((at: i * 2 + delays[i % delays.count], frame: UInt64(i * 2)))
+        }
+        arrivals.sort { $0.at < $1.at }
+        var outputs: [JitterBuffer.Output] = []
+        var ahead = 0
+        var index = 0
+        for now in 0..<260 {
+            while index < arrivals.count, arrivals[index].at <= now {
+                buffer.insert(entry(arrivals[index].frame))
+                index += 1
+            }
+            ahead = max(0, ahead - 1)
+            while ahead < 1 {
+                let output = buffer.pull()
+                if case .packet(let e) = output { ahead += e.units } else if output == .lost { ahead += 1 } else { break }
+                outputs.append(output)
+            }
+        }
+        let played = outputs.filter { if case .packet = $0 { true } else { false } }.count
+        #expect(played == 100)
+        #expect(buffer.statistics.late == 0)
+    }
+}
