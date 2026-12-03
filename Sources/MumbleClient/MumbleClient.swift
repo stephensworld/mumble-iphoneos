@@ -78,7 +78,12 @@ public actor MumbleClient {
 
     public private(set) var connectionState: ConnectionState = .idle
 
+    /// Vom Server vorgelegte Zertifikatskette (mit Fingerabdrücken), sobald
+    /// der TLS-Handshake sie geliefert hat.
+    public nonisolated var serverCertificate: ServerCertificateChain? { controlTransport.serverCertificate }
+
     private let control: ControlConnection
+    private nonisolated let controlTransport: any ByteStreamTransport
     private let statesContinuation: AsyncStream<ConnectionState>.Continuation
     private var tasks: [Task<Void, Never>] = []
     private var pingTask: Task<Void, Never>?
@@ -88,6 +93,7 @@ public actor MumbleClient {
                 configuration: ClientConfiguration,
                 jitterConfiguration: JitterBuffer.Configuration = .init()) {
         control = ControlConnection(transport: controlTransport)
+        self.controlTransport = controlTransport
         voice = VoiceChannel(datagram: datagramTransport)
         receiver = VoiceReceiver(configuration: jitterConfiguration)
         self.configuration = configuration
@@ -291,6 +297,10 @@ public enum ClientError: Error, Sendable, Equatable {
 #if canImport(Network)
 extension MumbleClient {
     /// Client über das Netz (TLS über TCP und UDP mit Network.framework).
+    ///
+    /// Selbstsignierte Serverzertifikate verlangen eine Richtlinie, etwa
+    /// `.askUser { chain in print(chain.sha256Fingerprint ?? "?"); return accept }`
+    /// oder `.pinned(["AB:CD:…"])`.
     public static func network(
         host: String,
         port: UInt16 = NetworkTransport.defaultPort,

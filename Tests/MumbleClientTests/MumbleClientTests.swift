@@ -117,6 +117,22 @@ struct MumbleClientTests {
         await client.disconnect()
     }
 
+    @Test func rejectedCertificateIsVisibleInStateAndError() async throws {
+        let chain = ServerCertificateChain(host: "stwo.biz", port: 8085, certificates: [Data("abc".utf8)],
+                                           isTrustedBySystem: false)
+        let fingerprint = try #require(chain.sha256Fingerprint)
+        let client = MumbleClient(controlTransport: CertificateRejectingTransport(chain: chain),
+                                  datagramTransport: nil, configuration: .init(username: "DL4STE"))
+        await #expect(throws: TransportError.serverCertificateRejected(fingerprint: fingerprint)) {
+            try await client.connect()
+        }
+        #expect(client.serverCertificate == chain)
+        guard case .disconnected(let reason) = await client.connectionState else {
+            Issue.record("nicht getrennt"); return
+        }
+        #expect(reason?.contains(fingerprint) == true)
+    }
+
     @Test func failedAuthenticationEndsConnection() async throws {
         let transport = SendFailingTransport()
         let client = MumbleClient(controlTransport: transport, datagramTransport: nil,
@@ -151,4 +167,19 @@ private actor SendFailingTransport: ByteStreamTransport {
         isClosed = true
         continuation.finish()
     }
+}
+
+/// Liefert eine Zertifikatskette und lehnt sie beim Verbinden ab.
+private struct CertificateRejectingTransport: ByteStreamTransport {
+    let chain: ServerCertificateChain
+    let incoming = AsyncThrowingStream<[UInt8], any Error> { $0.finish() }
+
+    var serverCertificate: ServerCertificateChain? { chain }
+
+    func connect() async throws {
+        throw TransportError.serverCertificateRejected(fingerprint: chain.sha256Fingerprint ?? "")
+    }
+
+    func send(_ bytes: [UInt8]) async throws { throw TransportError.notConnected }
+    func close() async {}
 }
