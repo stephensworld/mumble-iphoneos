@@ -288,7 +288,8 @@ public struct UDPPacketCodec: Sendable {
 
     private func decodeProtobufAudio(_ body: ArraySlice<UInt8>) -> UDPMessage? {
         guard let message = try? MumbleUDP_Audio(serializedBytes: Array(body)) else { return nil }
-        guard !message.opusData.isEmpty else { return nil }
+        // Ohne Opus-Daten nur als Endmarke gültig.
+        guard !message.opusData.isEmpty || message.isTerminator else { return nil }
         if !message.positionalData.isEmpty && message.positionalData.count != 3 { return nil }
         let targetOrContext: UInt32 = switch role {
         case .client: message.context

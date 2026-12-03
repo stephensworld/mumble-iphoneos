@@ -93,9 +93,12 @@ public actor VoiceReceiver {
 
     /// Nimmt ein Audiopaket vom Server auf. Nur Opus wird verarbeitet.
     public func receive(_ packet: AudioPacket) {
-        guard packet.codec == .opus, !packet.payload.isEmpty,
-              let samples = OpusDecoder.sampleCount(of: packet.payload)
-        else { return }
+        guard packet.codec == .opus else { return }
+        if packet.payload.isEmpty {
+            if packet.isTerminator { endOfTransmission(session: packet.senderSession) }
+            return
+        }
+        guard let samples = OpusDecoder.sampleCount(of: packet.payload) else { return }
         let speaker: Speaker
         if let existing = speakers[packet.senderSession] {
             speaker = existing
@@ -114,6 +117,16 @@ public actor VoiceReceiver {
             units: units,
             isTerminator: packet.isTerminator
         ))
+    }
+
+    /// Endmarke ohne Audiodaten: Ist nichts mehr gepuffert, endet die
+    /// Übertragung sofort, sonst nach dem letzten gepufferten Paket.
+    private func endOfTransmission(session: UInt32) {
+        guard let speaker = speakers[session] else { return }
+        speaker.idleUnits = 0
+        if speaker.jitter.endTransmission() {
+            endTalking(session: session, speaker: speaker)
+        }
     }
 
     /// Ein Takt von 10 ms.

@@ -210,6 +210,24 @@ public struct JitterBuffer: Sendable {
         return .ended
     }
 
+    /// Endmarke ohne Audiodaten. Das letzte gepufferte Paket wird zum Ende
+    /// der Übertragung; ist nichts mehr gepuffert, endet sie sofort.
+    /// - Returns: `true`, wenn die Übertragung damit sofort beendet ist.
+    @discardableResult
+    public mutating func endTransmission() -> Bool {
+        if let last = entries.indices.last {
+            entries[last].isTerminator = true
+            return false
+        }
+        if isPlaying {
+            isPlaying = false
+            concealedInRow = 0
+            finishedFrame = lastPlayedEnd ?? nextFrame
+            unitsSinceFinish = 0
+        }
+        return true
+    }
+
     /// Leert den Puffer, etwa wenn der Sprecher den Server verlässt.
     public mutating func reset() {
         entries.removeAll()

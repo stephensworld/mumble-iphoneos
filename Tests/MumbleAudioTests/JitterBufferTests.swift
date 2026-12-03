@@ -122,6 +122,28 @@ struct JitterBufferTests {
         #expect(buffer.pull() == .packet(entry(0, terminator: true)))
     }
 
+    @Test func endWithoutAudioStopsImmediatelyWhenEmpty() {
+        var buffer = JitterBuffer()
+        for frame in stride(from: UInt64(0), through: 6, by: 2) { buffer.insert(entry(frame)) }
+        _ = play(&buffer, units: 8)
+        #expect(buffer.isPlaying)
+        let endedNow = buffer.endTransmission()
+        #expect(endedNow)
+        #expect(!buffer.isPlaying)
+        #expect(buffer.pull() == .silence)
+        #expect(buffer.statistics.concealed == 0)
+    }
+
+    @Test func endWithoutAudioMarksLastBufferedPacket() {
+        var buffer = JitterBuffer()
+        buffer.insert(entry(0))
+        let endedNow = buffer.endTransmission()
+        #expect(!endedNow)
+        // Mit Endmarke startet die Wiedergabe ohne Vorpufferung.
+        #expect(buffer.pull() == .packet(entry(0, terminator: true)))
+        #expect(!buffer.isPlaying)
+    }
+
     @Test func underrunConcealsThenEndsAndGrowsTarget() {
         var config = JitterBuffer.Configuration()
         config.maximumConcealment = 3

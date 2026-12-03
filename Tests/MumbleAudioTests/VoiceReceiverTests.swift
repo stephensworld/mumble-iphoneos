@@ -87,6 +87,42 @@ struct VoiceReceiverTests {
         #expect(changes == [true, false])
     }
 
+    @Test func terminatorWithoutAudioEndsTalkingImmediately() async throws {
+        let receiver = VoiceReceiver()
+        for packet in try packets(session: 5, count: 4, terminate: false) { await receiver.receive(packet) }
+        for _ in 0..<8 { await receiver.tick() }
+        await receiver.receive(AudioPacket(senderSession: 5, frameNumber: 8, payload: [], isTerminator: true))
+        for _ in 0..<20 { await receiver.tick() }
+        await receiver.finish()
+        var changes: [Bool] = []
+        for await change in receiver.talkStateChanges { changes.append(change.isTalking) }
+        #expect(changes == [true, false])
+        var concealed = 0
+        var total = 0
+        for await frame in receiver.frames {
+            total += frame.samples.count
+            if frame.isConcealed { concealed += 1 }
+        }
+        #expect(total == 4 * 960)
+        #expect(concealed == 0)
+    }
+
+    @Test func terminatorWithoutAudioEndsAfterBufferedPackets() async throws {
+        let receiver = VoiceReceiver()
+        for packet in try packets(session: 6, count: 3, terminate: false) { await receiver.receive(packet) }
+        await receiver.receive(AudioPacket(senderSession: 6, frameNumber: 6, payload: [], isTerminator: true))
+        for _ in 0..<20 { await receiver.tick() }
+        await receiver.finish()
+        var frames: [DecodedVoiceFrame] = []
+        for await frame in receiver.frames { frames.append(frame) }
+        #expect(frames.count == 3)
+        #expect(frames.allSatisfy { !$0.isConcealed })
+        #expect(frames.last?.isLastFrame == true)
+        var changes: [Bool] = []
+        for await change in receiver.talkStateChanges { changes.append(change.isTalking) }
+        #expect(changes == [true, false])
+    }
+
     @Test func volumeAdjustmentIsApplied() async throws {
         let receiver = VoiceReceiver()
         var list = try packets(session: 4, count: 4)

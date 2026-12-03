@@ -173,6 +173,14 @@ struct UDPPacketTests {
         #expect(client.decode(legacyReply) != .ping(reply))
     }
 
+    @Test(arguments: [UDPPacketFormat.protobuf, .legacy])
+    func terminatorWithoutAudioIsAccepted(format: UDPPacketFormat) throws {
+        let packet = AudioPacket(senderSession: 3, frameNumber: 40, payload: [], isTerminator: true)
+        let server = UDPPacketCodec(format: format, role: .server)
+        let client = UDPPacketCodec(format: format, role: .client)
+        #expect(client.decode(try server.encode(packet)) == .audio(packet))
+    }
+
     @Test func invalidPacketsAreRejected() {
         let protobuf = UDPPacketCodec(format: .protobuf)
         let legacy = UDPPacketCodec(format: .legacy)
