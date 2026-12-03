@@ -59,6 +59,8 @@ final class AppModel {
 
     func connect() {
         guard !isSessionActive, let portNumber = UInt16(port) else { return }
+        // Reste einer vom Server beendeten Verbindung abräumen.
+        releaseClient()
         let host = self.host.trimmingCharacters(in: .whitespaces)
         let username = self.username.trimmingCharacters(in: .whitespaces)
         server = ServerState()
@@ -139,13 +141,19 @@ final class AppModel {
 
     func disconnect() {
         log.add("Trenne")
+        releaseClient()
+        connectionState = .disconnected(reason: nil)
+    }
+
+    /// Beendet alle Aufgaben der Verbindung und gibt Client und Audioausgabe frei.
+    private func releaseClient() {
         let client = self.client
         let output = self.output
         for task in tasks { task.cancel() }
         tasks.removeAll()
         self.client = nil
         self.output = nil
-        connectionState = .disconnected(reason: nil)
+        guard client != nil || output != nil else { return }
         Task {
             await client?.disconnect()
             await output?.stop()
@@ -172,8 +180,8 @@ final class AppModel {
             log.add("Verbunden, Server \(server.serverVersion?.description ?? "?")")
         case .disconnected(let reason):
             log.add("Getrennt\(reason.map { ": \($0)" } ?? "")")
-            let output = self.output
-            Task { await output?.stop() }
+            // Status-Abfrage, Empfang und Audioausgabe beenden.
+            releaseClient()
         default:
             break
         }
