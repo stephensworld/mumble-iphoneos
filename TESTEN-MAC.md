@@ -196,13 +196,15 @@ Desktop-Client.
 1. **30 Minuten gesperrt:** Verbinden, Bildschirm sperren, iPhone liegen
    lassen. Am Desktop alle paar Minuten sprechen: Ton kommt die ganze Zeit.
    Danach entsperren: weiterhin „Verbunden“, keine Lücke im Protokoll.
-   Akkuverbrauch in *Einstellungen > Batterie* notieren. Direkt nach
-   „Background“ steht im Protokoll „Audio (background): engine running,
-   keep-alive playing, …“. Steht dort „engine stopped“ oder „Audio engine
-   was stopped, restarted“, bitte mit Protokoll melden. iOS hält die App
-   im Hintergrund nur am Leben, solange die Audio-Engine läuft; die App
-   hält sie deshalb in Betrieb (mit einer stillen Quelle, auch wenn
-   niemand spricht und bei PTT ohne Senden) und prüft sie alle 5 s.
+   Akkuverbrauch in *Einstellungen > Batterie* notieren. Solange die
+   Verbindung besteht, leuchtet die orange Mikrofonanzeige (auch auf dem
+   Home-Bildschirm und wenn niemand sendet): Die Aufnahme läuft während
+   der ganzen Sitzung, und genau das hält die App unter iOS am Leben.
+   Direkt nach „Background“ steht im Protokoll „Audio (background): engine
+   running, …, capture on, …“. Steht dort „engine stopped“ oder zeigt das
+   Protokoll „Audio: configuration change #n: engine stopped“, „Audio
+   engine restarted (…)“ oder „Audio: session activation failed“, bitte
+   mit Protokoll melden.
 2. **WLAN → Mobilfunk:** Verbunden im WLAN, Bildschirm gesperrt, dann das
    WLAN verlassen oder am Router abschalten (das WLAN-Symbol im
    Kontrollzentrum trennt nur, das genügt auch). Erwartung im Protokoll:

@@ -6,7 +6,7 @@ import AVFoundation
 import Foundation
 import os
 
-/// Playback and recording through a shared `AVAudioEngine`.
+/// Playback and recording through one shared `AVAudioEngine`.
 ///
 /// **Playback:** Every speaker gets its own `AVAudioPlayerNode`; the
 /// `mainMixerNode` does the mixing. The frames already arrive at the
@@ -20,20 +20,23 @@ import os
 /// mono and passes it on to the receiver, e.g.
 /// `MumbleClient.processMicrophone(_:)`.
 ///
-/// Audio session (iOS): playback only `.playback`; with recording
-/// `.playAndRecord` in mode `.voiceChat` with Bluetooth (HFP via
-/// `.allowBluetoothHFP` or `.allowBluetooth` before iOS 18, plus A2DP) and
-/// the speaker as default. Interruptions (call, Siri) end the recording
-/// and report it via `events`; afterwards the engine restarts if the
-/// system allows it. Route and format changes rebuild the
-/// engine.
-///
-/// Background (iOS): the app stays alive only while the session is active
-/// and the engine renders. A silent player node therefore loops on the
-/// mixer for as long as the engine runs (the hardware runs anyway for
-/// voice processing, so this costs next to nothing), configuration changes
-/// are never ignored, and `ensureRunning()` repairs a stopped engine
-/// proactively instead of waiting for the next voice frame.
+/// **Lifecycle** (like a voice chat app, see `AudioRecovery`):
+/// - `start(playing:capture:)` configures the audio session once
+///   (`.playAndRecord` / `.voiceChat` with recording, `.playback` without
+///   microphone permission), activates it once and starts one engine with
+///   input and output. The input runs for the whole session; push-to-talk
+///   and voice activity only gate encoding and sending. The running input
+///   is what keeps iOS from suspending the app in the background.
+/// - Going to the background does not touch the session or the engine.
+/// - `AVAudioEngineConfigurationChange` is debounced and ignored while the
+///   engine still runs. If it stopped the engine, the *same* engine is
+///   started again with the new hardware formats; the session is not
+///   touched and voice processing is not toggled, so that the restart
+///   cannot cause the next configuration change.
+/// - The session is activated again only after a genuine end of an
+///   interruption, after a reset of the media services and by `restart()`
+///   (user, foreground).
+/// - `stop()` ends everything and releases the session.
 public actor VoiceAudioEngine {
     public struct Options: Sendable, Equatable {
         /// Voice processing (echo cancellation, noise reduction) when recording.
@@ -62,25 +65,19 @@ public actor VoiceAudioEngine {
         case interruptionEnded(resumed: Bool)
         /// Audio route changed (reason, new output).
         case routeChanged(reason: String, output: String)
-        /// Engine rebuilt after a format or service change.
-        case rebuilt
+        /// The engine was stopped and runs again (with the reason).
+        case restarted(reason: String)
         /// Recording format of the hardware.
         case captureFormat(sampleRate: Double, channels: Int)
         case error(String)
+        /// Diagnostic line for the log (session activation, engine start,
+        /// stop and restart with the reason).
+        case log(String)
     }
 
-    /// Waiting time after a configuration change before rebuilding;
-    /// further changes during this time are combined.
+    /// Waiting time after a configuration change before the engine is
+    /// checked; further changes during this time are combined.
     public static let configurationChangeDelay: Duration = .milliseconds(300)
-    /// Minimum interval between two automatic rebuilds.
-    public static let minimumRebuildInterval: Duration = .seconds(1)
-    /// At most this many automatic rebuilds within `rebuildBurstWindow`;
-    /// after that only via `restart()`, so that no loop arises.
-    public static let maximumRebuildBurst = 3
-    public static let rebuildBurstWindow: Duration = .seconds(10)
-    /// For this long after our own setup (voice processing, start),
-    /// configuration changes count as self-triggered.
-    static let ownChangeGrace: Duration = .milliseconds(500)
 
     /// Maximum number of scheduled, not yet played buffers per speaker.
     /// If the queue grows beyond that (clock drift), frames are discarded.
@@ -90,6 +87,7 @@ public actor VoiceAudioEngine {
     public let options: Options
     /// The engine renders right now (asks `AVAudioEngine` itself).
     public var isRunning: Bool { engine.isRunning }
+    /// Recording is part of the engine (independent of transmitting).
     public private(set) var isCapturing = false
     /// Last error when starting, for display.
     public private(set) var lastError: String?
@@ -97,12 +95,6 @@ public actor VoiceAudioEngine {
     private var engine = AVAudioEngine()
     private let playbackFormat: AVAudioFormat
     private var players: [UInt32: Player] = [:]
-    /// Plays silence in a loop so that the output is always pulled.
-    private var keepAliveNode: AVAudioPlayerNode?
-    /// 100 ms of silence for the keep-alive node (created in `attachKeepAlive`).
-    private var silence: AVAudioPCMBuffer?
-    /// Start errors are not reported while a fallback may still succeed.
-    private var suppressStartErrors = false
     private var consumeTask: Task<Void, Never>?
     private var observers: [any NSObjectProtocol] = []
     private let eventContinuation: AsyncStream<Event>.Continuation
@@ -112,43 +104,15 @@ public actor VoiceAudioEngine {
     private var sinkNode: AVAudioSinkNode?
     private var volume: Float = 1
     private var interrupted = false
-    /// Recording was given up in the background to keep playback running;
-    /// `ensureRunning(canStartCapture: true)` sets it up again.
-    private var captureDeferred = false
-    /// Runs during our own setup; the observer checks it synchronously
-    /// on the reporting thread.
-    private let setupGuard = SetupGuard()
-    /// Debounced rebuild after a configuration change.
-    private var pendingRebuild: Task<Void, Never>?
-    /// Times of the automatic rebuilds (for minimum interval and
-    /// limit).
-    private var automaticRebuilds: [ContinuousClock.Instant] = []
+    /// Debounced check after a configuration change.
+    private var pendingRecovery: Task<Void, Never>?
+    /// Limits automatic restarts, so that no loop arises.
+    private var limiter = AudioRestartLimiter()
+    /// Counts configuration changes for the log.
+    private var configurationChanges = 0
 
-    /// Marks our own setup of the engine. Configuration changes reported
-    /// during it or shortly after (e.g. caused by
-    /// `setVoiceProcessingEnabled`) do not trigger a rebuild.
-    private final class SetupGuard: @unchecked Sendable {
-        private let lock = NSLock()
-        private var depth = 0
-        private var quietUntil: ContinuousClock.Instant?
-
-        func begin() { lock.lock(); depth += 1; lock.unlock() }
-
-        func end(grace: Duration) {
-            lock.lock()
-            depth = max(0, depth - 1)
-            quietUntil = .now + grace
-            lock.unlock()
-        }
-
-        var isQuiet: Bool {
-            lock.lock()
-            defer { lock.unlock() }
-            if depth > 0 { return true }
-            if let quietUntil, ContinuousClock.now < quietUntil { return true }
-            return false
-        }
-    }
+    /// A session runs: the engine is supposed to render.
+    private var isNeeded: Bool { consumeTask != nil || isCapturing }
 
     private struct Player {
         let node: AVAudioPlayerNode
@@ -171,7 +135,7 @@ public actor VoiceAudioEngine {
         // Mumble works with 48 kHz mono throughout.
         playbackFormat = AVAudioFormat(standardFormatWithSampleRate: Double(MumbleAudioFormat.sampleRate),
                                        channels: 1)!
-        (events, eventContinuation) = AsyncStream.makeStream(of: Event.self, bufferingPolicy: .bufferingNewest(32))
+        (events, eventContinuation) = AsyncStream.makeStream(of: Event.self, bufferingPolicy: .bufferingNewest(128))
     }
 
     deinit {
@@ -195,19 +159,47 @@ public actor VoiceAudioEngine {
 #endif
     }
 
-    // MARK: Playback
+    // MARK: Start and stop
 
-    /// Starts the engine and plays all frames from `frames` until
+    /// Configures and activates the audio session and starts the engine,
+    /// once for the whole session. Plays all frames from `frames` until
     /// `stop()` is called.
-    public func start(playing frames: AsyncStream<DecodedVoiceFrame>) throws {
+    ///
+    /// With `capture` (microphone permission granted) the input runs from
+    /// the start and for the whole session: `capture` receives 48 kHz mono
+    /// samples in chunks of a few milliseconds, always from the same serial
+    /// queue, and decides itself what is transmitted. `captureStopped` is
+    /// called when recording pauses (interruption, restart of the engine),
+    /// so that an ongoing transmission ends cleanly.
+    ///
+    /// If the engine cannot start with recording, it starts for playback
+    /// only; `isCapturing` tells which one it is.
+    public func start(playing frames: AsyncStream<DecodedVoiceFrame>,
+                      capture: (@Sendable ([Float]) -> Void)? = nil,
+                      captureStopped: @escaping @Sendable () -> Void = {}) throws {
         observeNotifications()
-        try startEngine()
-        consumeTask?.cancel()
-        consumeTask = Task { [weak self] in
-            for await frame in frames {
-                guard let self else { return }
-                await self.schedule(frame)
+        captureHandler = capture
+        self.captureStopped = capture == nil ? nil : captureStopped
+        isCapturing = capture != nil
+        interrupted = false
+        limiter.reset()
+        consume(frames)
+        do {
+            try configureSession(reason: "start")
+            try startEngine(reason: "start")
+        } catch where isCapturing {
+            log("start with recording failed: \(Self.describe(error)); trying playback only")
+            isCapturing = false
+            do {
+                try configureSession(reason: "start, playback only")
+                try rebuildEngine(reason: "start, playback only")
+            } catch {
+                report(error)
+                throw error
             }
+        } catch {
+            report(error)
+            throw error
         }
     }
 
@@ -217,8 +209,12 @@ public actor VoiceAudioEngine {
     /// The players of the previous speakers are removed (session numbers
     /// are only valid for one connection).
     public func replacePlayback(with frames: AsyncStream<DecodedVoiceFrame>) {
-        consumeTask?.cancel()
         for session in Array(players.keys) { removeSpeaker(session) }
+        consume(frames)
+    }
+
+    private func consume(_ frames: AsyncStream<DecodedVoiceFrame>) {
+        consumeTask?.cancel()
         consumeTask = Task { [weak self] in
             for await frame in frames {
                 guard let self else { return }
@@ -236,24 +232,30 @@ public actor VoiceAudioEngine {
         captureStopped = nil
         for observer in observers { NotificationCenter.default.removeObserver(observer) }
         observers.removeAll()
-        pendingRebuild?.cancel()
-        pendingRebuild = nil
+        pendingRecovery?.cancel()
+        pendingRecovery = nil
         tearDownGraph()
         engine.stop()
-        // Otherwise startCapture() would get stuck at the guard after another
-        // start(playing:), and recording would never start again.
         isCapturing = false
-        captureDeferred = false
         interrupted = false
+        log("engine stopped (session ended)")
 #if os(iOS)
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        do {
+            try AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+            log("session deactivated (session ended)")
+        } catch {
+            log("session deactivation failed (session ended): \(Self.describe(error))")
+        }
 #endif
     }
 
     /// Overall playback volume (0…1).
     public func setVolume(_ volume: Float) {
         self.volume = max(0, min(1, volume))
-        engine.mainMixerNode.outputVolume = self.volume
+        // Before the start the mixer is not touched: creating it would
+        // connect it with the format of a session that is not configured
+        // yet. `startEngine` applies the volume.
+        if engine.isRunning { engine.mainMixerNode.outputVolume = self.volume }
     }
 
     /// Removes the player of a speaker, e.g. when they leave the server.
@@ -263,55 +265,127 @@ public actor VoiceAudioEngine {
         engine.detach(player.node)
     }
 
-    // MARK: Recording
-
-    /// Starts recording. `handler` receives 48 kHz mono samples in chunks of
-    /// a few milliseconds, always from the same serial queue. `stopped` is
-    /// called when recording ends (also through an interruption), so that an
-    /// ongoing transmission ends cleanly.
+    /// Adds recording to a session that was started without it (e.g. the
+    /// microphone permission was granted later). Changes the category of
+    /// the session and builds a new engine, so only call it in the
+    /// foreground.
     public func startCapture(_ handler: @escaping @Sendable ([Float]) -> Void,
                              stopped: @escaping @Sendable () -> Void = {}) throws {
         observeNotifications()
         captureHandler = handler
         captureStopped = stopped
-        captureDeferred = false
         guard !isCapturing else { return }
         isCapturing = true
         do {
-            try rebuildEngine()
+            try configureSession(reason: "recording added")
+            try rebuildEngine(reason: "recording added")
         } catch {
             isCapturing = false
+            report(error)
             throw error
         }
     }
 
-    /// Ends recording; playback continues.
-    public func stopCapture() {
-        captureDeferred = false
-        guard isCapturing else { return }
-        stopCaptureInternal(notify: true)
-        isCapturing = false
-        captureHandler = nil
-        captureStopped = nil
-        try? rebuildEngine()
+    /// Restarts audio completely: configures and activates the session and
+    /// builds a new engine. For the user (button) and the return to the
+    /// foreground after an interruption without automatic resumption; not
+    /// from the background, where iOS refuses the activation.
+    public func restart(reason: String = "restart requested") throws {
+        interrupted = false
+        limiter.reset()
+        if isCapturing { captureStopped?() }
+        do {
+            try configureSession(reason: reason)
+            try rebuildEngine(reason: reason)
+        } catch {
+            report(error)
+            throw error
+        }
+        if engine.isRunning { eventContinuation.yield(.restarted(reason: reason)) }
     }
 
-    // MARK: Internal: engine
+    /// The app changed between foreground and background. Going to the
+    /// background never touches the session; a stopped engine is at most
+    /// started again in place. In the foreground stopped or interrupted
+    /// audio is restarted completely. Returns what was done.
+    @discardableResult
+    public func applicationChangedPhase(isForeground: Bool) -> AudioRecovery {
+        let action = AudioRecovery.decide(trigger: isForeground ? .foreground : .background, isNeeded: isNeeded,
+                                          isInterrupted: interrupted, isEngineRunning: engine.isRunning)
+        switch action {
+        case .none:
+            break
+        case .restartInPlace:
+            restartStoppedEngine(reason: isForeground ? "foreground" : "background")
+        case .activateAndRestart, .reconfigureAndRebuild:
+            try? restart(reason: isForeground ? "foreground" : "background")
+        }
+        return action
+    }
 
-    private func configureSession() throws {
+    /// Short state for the log (engine, recording, session, route).
+    public func diagnostics() -> String {
+        var parts = ["engine \(engine.isRunning ? "running" : "stopped")", engineDescription,
+                     "speakers \(players.count)"]
+        if interrupted { parts.append("interrupted") }
+#if os(iOS)
+        parts.append("session \(Self.sessionDescription)")
+#endif
+        return parts.joined(separator: ", ")
+    }
+
+    // MARK: Internal: session
+
+    private func log(_ text: String) {
+        eventContinuation.yield(.log(text))
+    }
+
+    private func report(_ error: any Error) {
+        lastError = error.localizedDescription
+        eventContinuation.yield(.error(error.localizedDescription))
+    }
+
+    private nonisolated static func describe(_ error: any Error) -> String {
+        let nsError = error as NSError
+        return "\(nsError.localizedDescription) [\(nsError.domain) \(nsError.code)]"
+    }
+
+    /// Category, mode and activation. Only at the start of the session and
+    /// for a complete restart (`AudioRecovery.reconfigureAndRebuild`).
+    private func configureSession(reason: String) throws {
 #if os(iOS)
         let session = AVAudioSession.sharedInstance()
-        if isCapturing {
-            // HFP for headsets with a microphone, A2DP for playback only.
-            var options: AVAudioSession.CategoryOptions = [Self.bluetoothHFP, .allowBluetoothA2DP]
-            if self.options.preferSpeaker { options.insert(.defaultToSpeaker) }
-            try session.setCategory(.playAndRecord, mode: .voiceChat, options: options)
-        } else {
-            try session.setCategory(.playback, mode: .default, options: [])
+        do {
+            if isCapturing {
+                // HFP for headsets with a microphone, A2DP for playback only.
+                var options: AVAudioSession.CategoryOptions = [Self.bluetoothHFP, .allowBluetoothA2DP]
+                if self.options.preferSpeaker { options.insert(.defaultToSpeaker) }
+                try session.setCategory(.playAndRecord, mode: .voiceChat, options: options)
+            } else {
+                try session.setCategory(.playback, mode: .default, options: [])
+            }
+            try? session.setPreferredSampleRate(Double(MumbleAudioFormat.sampleRate))
+            try? session.setPreferredIOBufferDuration(0.005)
+            try session.setActive(true)
+            log("session activated (\(reason)): \(Self.sessionDescription)")
+        } catch {
+            log("session activation failed (\(reason)): \(Self.describe(error)), \(Self.sessionDescription)")
+            throw error
         }
-        try? session.setPreferredSampleRate(Double(MumbleAudioFormat.sampleRate))
-        try? session.setPreferredIOBufferDuration(0.005)
-        try session.setActive(true)
+#endif
+    }
+
+    /// Activates the session again without changing it (after the end of
+    /// an interruption).
+    private func activateSession(reason: String) throws {
+#if os(iOS)
+        do {
+            try AVAudioSession.sharedInstance().setActive(true)
+            log("session activated (\(reason)): \(Self.sessionDescription)")
+        } catch {
+            log("session activation failed (\(reason)): \(Self.describe(error)), \(Self.sessionDescription)")
+            throw error
+        }
 #endif
     }
 
@@ -327,45 +401,119 @@ public actor VoiceAudioEngine {
         // deprecation warning.
         return AVAudioSession.CategoryOptions(rawValue: 0x4)
     }
+
+    /// Category, mode, hardware and route of the session for the log.
+    private static var sessionDescription: String {
+        let session = AVAudioSession.sharedInstance()
+        let category = session.category.rawValue.replacingOccurrences(of: "AVAudioSessionCategory", with: "")
+        let mode = session.mode.rawValue.replacingOccurrences(of: "AVAudioSessionMode", with: "")
+        let inputs = session.currentRoute.inputs.map(\.portName).joined(separator: ", ")
+        let outputs = session.currentRoute.outputs.map(\.portName).joined(separator: ", ")
+        return "\(category)/\(mode), \(Int(session.sampleRate)) Hz, "
+            + "in \(inputs.isEmpty ? "none" : inputs), out \(outputs.isEmpty ? "none" : outputs)"
+    }
 #endif
 
-    private func startEngine() throws {
-        setupGuard.begin()
-        defer { setupGuard.end(grace: Self.ownChangeGrace) }
+    // MARK: Internal: engine
+
+    /// Formats of the engine for the log.
+    private var engineDescription: String {
+        var parts: [String] = []
+        // Without recording the input node is never touched.
+        if isCapturing {
+            let input = engine.inputNode
+            let format = input.outputFormat(forBus: 0)
+            parts.append("input \(Int(format.sampleRate)) Hz \(format.channelCount) ch")
+            parts.append("voice processing \(input.isVoiceProcessingEnabled ? "on" : "off")")
+            parts.append("capture \(capture == nil ? "paused" : "on")")
+        } else {
+            parts.append("capture off")
+        }
+        let output = engine.outputNode.outputFormat(forBus: 0)
+        parts.append("output \(Int(output.sampleRate)) Hz \(output.channelCount) ch")
+        return parts.joined(separator: ", ")
+    }
+
+    /// Connects the graph with the current hardware formats and starts the
+    /// engine. Does not touch the audio session.
+    private func startEngine(reason: String) throws {
         do {
-            try configureSession()
             if isCapturing { try setUpCapture() }
-            // Never let the engine power the hardware down by itself.
-            engine.isAutoShutdownEnabled = false
             // Accessing the mixer connects it to the output.
             engine.mainMixerNode.outputVolume = volume
-            attachKeepAlive()
             engine.prepare()
             try engine.start()
-            startKeepAlive()
             lastError = nil
+            log("engine started (\(reason)): \(engineDescription)")
         } catch {
-            lastError = error.localizedDescription
-            if !suppressStartErrors { eventContinuation.yield(.error(error.localizedDescription)) }
+            log("engine start failed (\(reason)): \(Self.describe(error))")
             throw error
         }
     }
 
-    /// Rebuilds the engine (new object): needed to turn voice processing
-    /// on or off and after format or service changes.
-    private func rebuildEngine() throws {
-        pendingRebuild?.cancel()
-        pendingRebuild = nil
+    /// Starts the same engine again after a change stopped it: the input
+    /// and the output are connected again with the new hardware formats.
+    /// No new engine, no call to the session and voice processing stays as
+    /// it is, so that this cannot cause a further configuration change.
+    private func restartInPlace(reason: String) throws {
+        engine.stop()
+        let output = engine.outputNode.outputFormat(forBus: 0)
+        if output.sampleRate > 0, output.channelCount > 0 {
+            engine.connect(engine.mainMixerNode, to: engine.outputNode, format: output)
+        }
+        try startEngine(reason: reason)
+    }
+
+    /// Replaces the engine by a new object and starts it. Does not touch
+    /// the audio session. Needed to add recording, after a reset of the
+    /// media services and when a restart in place fails.
+    private func rebuildEngine(reason: String) throws {
+        pendingRecovery?.cancel()
+        pendingRecovery = nil
         stopCaptureInternal(notify: false)
         tearDownGraph()
         engine.stop()
         engine = AVAudioEngine()
-        // Observers are attached to the engine object; register again.
-        for observer in observers { NotificationCenter.default.removeObserver(observer) }
-        observers.removeAll()
-        observeNotifications()
-        guard consumeTask != nil || isCapturing else { return }
-        try startEngine()
+        log("engine replaced by a new one (\(reason))")
+        guard isNeeded else { return }
+        try startEngine(reason: reason)
+    }
+
+    /// Restarts a stopped engine without touching the session: in place,
+    /// or with a new engine if that fails. Limited, so that no loop arises.
+    /// - Parameter quiet: no log line when the limit refuses (for callers
+    ///   that ask very often).
+    @discardableResult
+    private func restartStoppedEngine(reason: String, quiet: Bool = false) -> Bool {
+        switch limiter.request(at: .now) {
+        case .allowed:
+            break
+        case .tooSoon:
+            if !quiet { log("engine restart skipped (\(reason)): too soon after the last one") }
+            return false
+        case .exhausted(let isFirstRefusal):
+            if isFirstRefusal {
+                log("engine restart refused (\(reason)): restarted \(limiter.maximumBurst) times within "
+                    + "\(limiter.window.components.seconds) s, giving up until the foreground or a manual restart")
+                eventContinuation.yield(.error(String(localized: "Audio engine rebuilt repeatedly; please restart",
+                                                      bundle: .module)))
+            }
+            return false
+        }
+        if isCapturing { captureStopped?() }
+        do {
+            try restartInPlace(reason: reason)
+        } catch {
+            do {
+                try rebuildEngine(reason: "\(reason), restart in place failed")
+            } catch {
+                report(error)
+                return false
+            }
+        }
+        guard engine.isRunning else { return false }
+        eventContinuation.yield(.restarted(reason: reason))
+        return true
     }
 
     private func tearDownGraph() {
@@ -374,38 +522,10 @@ public actor VoiceAudioEngine {
             engine.detach(player.node)
         }
         players.removeAll()
-        if let keepAliveNode {
-            keepAliveNode.stop()
-            engine.detach(keepAliveNode)
-            self.keepAliveNode = nil
-        }
         if let sinkNode {
             engine.detach(sinkNode)
             self.sinkNode = nil
         }
-    }
-
-    /// Silent source on the mixer (before the start of the engine).
-    private func attachKeepAlive() {
-        guard keepAliveNode == nil else { return }
-        if silence == nil {
-            let frames = AVAudioFrameCount(MumbleAudioFormat.sampleRate / 10)   // 100 ms
-            if let buffer = AVAudioPCMBuffer(pcmFormat: playbackFormat, frameCapacity: frames) {
-                buffer.frameLength = frames   // zero-initialized
-                silence = buffer
-            }
-        }
-        let node = AVAudioPlayerNode()
-        engine.attach(node)
-        engine.connect(node, to: engine.mainMixerNode, format: playbackFormat)
-        keepAliveNode = node
-    }
-
-    /// Loops the silent buffer (after the start of the engine).
-    private func startKeepAlive() {
-        guard let node = keepAliveNode, engine.isRunning, !node.isPlaying, let silence else { return }
-        node.scheduleBuffer(silence, at: nil, options: .loops, completionHandler: nil)
-        node.play()
     }
 
     private func setUpCapture() throws {
@@ -418,10 +538,13 @@ public actor VoiceAudioEngine {
             self.sinkNode = nil
         }
         let input = engine.inputNode
+        // Must happen before the start; also switches the output to voice
+        // processing so that the own echo is known. Only when it differs:
+        // switching changes the hardware configuration.
+        if input.isVoiceProcessingEnabled != options.voiceProcessing {
+            try input.setVoiceProcessingEnabled(options.voiceProcessing)
+        }
         if options.voiceProcessing {
-            // Must happen before the start; also switches the output to voice
-            // processing so that the own echo is known.
-            try input.setVoiceProcessingEnabled(true)
             input.isVoiceProcessingBypassed = false
             input.isVoiceProcessingAGCEnabled = options.automaticGainControl
             // Duck other audio sources only minimally.
@@ -460,15 +583,10 @@ public actor VoiceAudioEngine {
     private func schedule(_ frame: DecodedVoiceFrame) {
         guard !frame.samples.isEmpty, !interrupted else { return }
         if !engine.isRunning {
-            // Stopped (e.g. after an interruption without resumption):
-            // discard the frame. If no rebuild is pending, rebuild the engine
-            // cleanly – never just startEngine(), which would attach a second
-            // sink while recording is running. Minimum interval and maximum
-            // count as for configuration changes.
-            guard pendingRebuild == nil, allowAutomaticRebuild() else { return }
-            if isCapturing { captureStopped?() }
-            guard (try? rebuildEngine()) != nil, engine.isRunning else { return }
-            eventContinuation.yield(.rebuilt)
+            // Stopped although nothing announced it: discard the frame and,
+            // if no check is pending anyway, start the engine again.
+            guard pendingRecovery == nil,
+                  restartStoppedEngine(reason: "voice frame while stopped", quiet: true) else { return }
         }
         let player = player(for: frame.session)
         guard player.pending.count < Self.maximumQueuedBuffers else { return }
@@ -511,9 +629,10 @@ public actor VoiceAudioEngine {
     private func observeNotifications() {
         guard observers.isEmpty else { return }
         let center = NotificationCenter.default
-        // A device or format change stops the engine.
-        observers.append(center.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine,
-                                            queue: nil, using: Self.configurationHandler(self, guard: setupGuard)))
+        // A device or format change stops the engine. Observed for every
+        // engine object; `configurationChanged` only accepts the current one.
+        observers.append(center.addObserver(forName: .AVAudioEngineConfigurationChange, object: nil,
+                                            queue: nil, using: Self.configurationHandler(self)))
 #if os(iOS)
         observers.append(center.addObserver(forName: AVAudioSession.interruptionNotification, object: nil,
                                             queue: nil, using: Self.interruptionHandler(self)))
@@ -538,14 +657,8 @@ public actor VoiceAudioEngine {
 
     /// Remembers which engine the notification belongs to, so that late
     /// notifications of a replaced engine do not trigger anything.
-    /// Notifications during our own setup are not discarded: a change that
-    /// really stopped the engine (e.g. the route change after switching to
-    /// `.playAndRecord`) often arrives in exactly that window, and dropping
-    /// it left the engine stopped until the next voice frame, so that iOS
-    /// suspended the app in the background. `configurationChanged` defers
-    /// them until the setup is over and only rebuilds a stopped engine.
     private nonisolated static func configurationHandler(
-        _ engine: VoiceAudioEngine, guard setupGuard: SetupGuard
+        _ engine: VoiceAudioEngine
     ) -> @Sendable (Notification) -> Void {
         { [weak engine] notification in
             guard let object = notification.object else { return }
@@ -569,8 +682,10 @@ public actor VoiceAudioEngine {
         { [weak engine] notification in
             let raw = notification.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt ?? 0
             let reason = AVAudioSession.RouteChangeReason(rawValue: raw) ?? .unknown
-            let output = AVAudioSession.sharedInstance().currentRoute.outputs
+            let session = AVAudioSession.sharedInstance()
+            let output = session.currentRoute.outputs
                 .map { "\($0.portName) (\($0.portType.rawValue))" }.joined(separator: ", ")
+                + ", \(Int(session.sampleRate)) Hz"
             Task { await engine?.routeChanged(reason: Self.describe(reason), output: output) }
         }
     }
@@ -591,16 +706,36 @@ public actor VoiceAudioEngine {
     private func interruption(began: Bool, shouldResume: Bool) {
         if began {
             interrupted = true
-            // The engine is already stopped; end the ongoing transmission.
+            pendingRecovery?.cancel()
+            pendingRecovery = nil
+            // The system has stopped the engine; end the ongoing transmission.
             stopCaptureInternal(notify: true)
             for player in players.values { player.node.stop() }
-            keepAliveNode?.stop()
+            log("interruption began: engine \(engine.isRunning ? "running" : "stopped")")
             eventContinuation.yield(.interruptionBegan)
         } else {
             interrupted = false
-            let resume = shouldResume && (consumeTask != nil || isCapturing)
-            if resume { try? rebuildEngine() }
-            eventContinuation.yield(.interruptionEnded(resumed: resume && isRunning))
+            let action = AudioRecovery.decide(trigger: .interruptionEnded(shouldResume: shouldResume),
+                                              isNeeded: isNeeded, isInterrupted: false,
+                                              isEngineRunning: engine.isRunning)
+            log("interruption ended: should resume \(shouldResume ? "yes" : "no")")
+            var resumed = false
+            if action == .activateAndRestart {
+                resumed = (try? resumeAfterInterruption()) != nil && engine.isRunning
+            }
+            eventContinuation.yield(.interruptionEnded(resumed: resumed))
+        }
+    }
+
+    /// Genuine end of an interruption: the only case in which the session
+    /// is activated again by itself.
+    private func resumeAfterInterruption() throws {
+        let reason = "interruption ended"
+        try activateSession(reason: reason)
+        do {
+            try restartInPlace(reason: reason)
+        } catch {
+            try rebuildEngine(reason: "\(reason), restart in place failed")
         }
     }
 
@@ -609,164 +744,45 @@ public actor VoiceAudioEngine {
     }
 #endif
 
-    /// New format after a route change: rebuild the graph with a matching
-    /// recording format. Debounced: several notifications in quick succession
-    /// lead to one rebuild, at the earliest `minimumRebuildInterval` after
-    /// the last one.
+    /// The hardware configuration changed (route, sample rate, channels).
+    /// Debounced: several notifications in quick succession lead to one
+    /// check. Notifications caused by our own setup arrive while the engine
+    /// keeps running and are ignored by that check.
     private func configurationChanged(engineID: ObjectIdentifier) {
-        guard engineID == ObjectIdentifier(engine), !interrupted, consumeTask != nil || isCapturing else { return }
+        guard engineID == ObjectIdentifier(engine) else { return }
+        configurationChanges += 1
+        log("configuration change #\(configurationChanges): engine \(engine.isRunning ? "running" : "stopped")"
+            + (interrupted ? ", interrupted" : ""))
+        guard !interrupted, isNeeded else { return }
         var delay = Self.configurationChangeDelay
-        // During our own setup: check only after its grace period.
-        if setupGuard.isQuiet, Self.ownChangeGrace + .milliseconds(50) > delay {
-            delay = Self.ownChangeGrace + .milliseconds(50)
-        }
-        if let last = automaticRebuilds.last {
-            let earliest = last + Self.minimumRebuildInterval
+        if let earliest = limiter.earliestNext {
             let wait = earliest - ContinuousClock.now
             if wait > delay { delay = wait }
         }
-        pendingRebuild?.cancel()
-        pendingRebuild = Task { [weak self] in
+        pendingRecovery?.cancel()
+        pendingRecovery = Task { [weak self] in
             do { try await Task.sleep(for: delay) } catch { return }
-            await self?.rebuildAfterConfigurationChange()
+            await self?.recoverAfterConfigurationChange()
         }
     }
 
-    private func rebuildAfterConfigurationChange() {
+    private func recoverAfterConfigurationChange() {
         guard !Task.isCancelled else { return }
-        pendingRebuild = nil
-        guard !interrupted, consumeTask != nil || isCapturing else { return }
-        // If the engine is still running, it was not a change that stopped it
-        // (e.g. our own voice processing activation): do nothing.
-        guard !engine.isRunning else {
-            startKeepAlive()
+        pendingRecovery = nil
+        let action = AudioRecovery.decide(trigger: .configurationChange, isNeeded: isNeeded,
+                                          isInterrupted: interrupted, isEngineRunning: engine.isRunning)
+        guard action == .restartInPlace else {
+            if isNeeded, !interrupted { log("configuration change ignored: engine still running") }
             return
         }
-        guard allowAutomaticRebuild() else { return }
-        if isCapturing { captureStopped?() }
-        if (try? rebuildEngine()) != nil { eventContinuation.yield(.rebuilt) }
+        restartStoppedEngine(reason: "configuration change")
     }
 
-    /// Minimum interval and maximum number of automatic rebuilds; records
-    /// the rebuild if it is allowed.
-    private func allowAutomaticRebuild() -> Bool {
-        let now = ContinuousClock.now
-        automaticRebuilds.removeAll { now - $0 > Self.rebuildBurstWindow }
-        if let last = automaticRebuilds.last, now - last < Self.minimumRebuildInterval { return false }
-        guard automaticRebuilds.count < Self.maximumRebuildBurst else {
-            if automaticRebuilds.count == Self.maximumRebuildBurst {
-                automaticRebuilds.append(now)   // report only once
-                eventContinuation.yield(.error(String(localized: "Audio engine rebuilt repeatedly; please restart", bundle: .module)))
-            }
-            return false
-        }
-        automaticRebuilds.append(now)
-        return true
-    }
-
+    /// The media services were restarted: all audio objects are invalid.
     private func mediaServicesReset() {
-        guard consumeTask != nil || isCapturing else { return }
-        if isCapturing { captureStopped?() }
-        if (try? rebuildEngine()) != nil { eventContinuation.yield(.rebuilt) }
-    }
-
-    /// Result of `ensureRunning()`.
-    public enum Check: Sendable, Equatable {
-        /// Running (or not needed / interrupted, see `AudioEngineHealth`).
-        case ok(AudioEngineHealth)
-        /// Was stopped and has been rebuilt.
-        case restarted
-        /// Is stopped and could not be restarted (yet).
-        case stopped
-    }
-
-    /// Makes sure that the engine renders while it is needed, e.g. when the
-    /// app goes to the background and periodically. Reactivates the audio
-    /// session, restarts the keep-alive source or rebuilds a stopped engine
-    /// (with the same limits as automatic rebuilds). Does nothing during an
-    /// interruption.
-    ///
-    /// If the engine cannot be rebuilt with recording (iOS does not allow
-    /// starting the microphone in the background), it is rebuilt for
-    /// playback only, so that receiving keeps the app alive; recording is
-    /// set up again on the next call in the foreground.
-    ///
-    /// - Parameters:
-    ///   - reactivatingSession: also call `setActive(true)` on a running
-    ///     engine (on the way to the background, not periodically).
-    ///   - canStartCapture: the app is in the foreground.
-    @discardableResult
-    public func ensureRunning(reactivatingSession: Bool = false, canStartCapture: Bool = true) -> Check {
-        if canStartCapture, captureDeferred, !interrupted, captureHandler != nil {
-            captureDeferred = false
-            isCapturing = true
-            if (try? rebuildEngine()) != nil, engine.isRunning {
-                eventContinuation.yield(.rebuilt)
-                return .restarted
-            }
-        }
-        let health = AudioEngineHealth.evaluate(
-            isNeeded: consumeTask != nil || isCapturing, isInterrupted: interrupted,
-            isEngineRunning: engine.isRunning, isKeepAlivePlaying: keepAliveNode?.isPlaying ?? false)
-        switch health {
-        case .idle:
-            return .ok(health)
-        case .healthy, .restartKeepAlive:
-#if os(iOS)
-            // Re-asserts the session after a silent deactivation.
-            if reactivatingSession { try? AVAudioSession.sharedInstance().setActive(true) }
-#endif
-            startKeepAlive()
-            return .ok(health)
-        case .rebuild:
-            break
-        }
-        guard allowAutomaticRebuild() else { return .stopped }
-        if isCapturing { captureStopped?() }
-        let canFallBack = isCapturing && !canStartCapture
-        suppressStartErrors = canFallBack
-        let rebuilt = (try? rebuildEngine()) != nil && engine.isRunning
-        suppressStartErrors = false
-        if !rebuilt {
-            guard canFallBack else { return .stopped }
-            // Keep receiving without the microphone; an error is reported
-            // only if playback does not start either.
-            isCapturing = false
-            captureDeferred = true
-            guard (try? rebuildEngine()) != nil, engine.isRunning else { return .stopped }
-        }
-        eventContinuation.yield(.rebuilt)
-        return .restarted
-    }
-
-    /// Short state for the log (engine, keep-alive, session).
-    public func diagnostics() -> String {
-        var parts = ["engine \(engine.isRunning ? "running" : "stopped")",
-                     "keep-alive \(keepAliveNode?.isPlaying == true ? "playing" : "off")",
-                     "speakers \(players.count)",
-                     "capture \(isCapturing ? "on" : "off")"]
-        if interrupted { parts.append("interrupted") }
-        if captureDeferred { parts.append("capture deferred") }
-#if os(iOS)
-        let session = AVAudioSession.sharedInstance()
-        parts.append("session \(session.category.rawValue.replacingOccurrences(of: "AVAudioSessionCategory", with: ""))"
-                     + "/\(session.mode.rawValue.replacingOccurrences(of: "AVAudioSessionMode", with: ""))")
-        let outputs = session.currentRoute.outputs.map(\.portName).joined(separator: ", ")
-        parts.append("output \(outputs.isEmpty ? "none" : outputs)")
-#endif
-        return parts.joined(separator: ", ")
-    }
-
-    /// Possible remedy after recording did not start or after an
-    /// interruption without automatic resumption.
-    public func restart() throws {
-        interrupted = false
-        if captureDeferred, captureHandler != nil {
-            captureDeferred = false
-            isCapturing = true
-        }
-        automaticRebuilds.removeAll()
-        try rebuildEngine()
+        guard isNeeded else { return }
+        log("media services were reset")
+        try? restart(reason: "media services reset")
     }
 }
 
