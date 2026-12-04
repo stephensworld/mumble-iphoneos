@@ -42,6 +42,18 @@ struct ServerFavoriteTests {
         #expect(favorite.port == 8085)
     }
 
+    @Test func invalidPortInLinkIsReported() throws {
+        // Früher still durch 64738 ersetzt.
+        #expect(throws: MumbleURLError.invalidPort(70000)) { try MumbleURL(validating: "mumble://a.b:70000") }
+        #expect(throws: MumbleURLError.invalidPort(0)) { try MumbleURL(validating: "mumble://a.b:0") }
+        #expect(throws: MumbleURLError.notMumbleURL) { try MumbleURL(validating: "https://a.b") }
+        #expect(MumbleURL("mumble://a.b:70000") == nil)
+        #expect(ServerAddress(parsing: "mumble://a.b:70000") == nil)
+        #expect(try MumbleURL(validating: "mumble://a.b:65535").address.port == 65535)
+        #expect(try MumbleURL(validating: "mumble://a.b").address.port == ServerAddress.defaultPort)
+        #expect(MumbleURLError.invalidPort(70000).description.contains("70000"))
+    }
+
     @Test func normalizationAndValidation() {
         var favorite = ServerFavorite(name: "  ", host: " stwo.biz:8085 ", username: " DL4STE ",
                                       certificateHash: "", accessTokens: [" a ", "", "b"])

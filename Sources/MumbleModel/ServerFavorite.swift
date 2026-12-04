@@ -57,6 +57,21 @@ public struct ServerAddress: Sendable, Hashable, CustomStringConvertible {
     }
 }
 
+/// Fehler beim Lesen einer `mumble://`-Adresse.
+public enum MumbleURLError: Error, Sendable, Equatable, CustomStringConvertible {
+    /// Kein `mumble://`-Link oder kein Host.
+    case notMumbleURL
+    /// Port außerhalb von 1…65535.
+    case invalidPort(Int)
+
+    public var description: String {
+        switch self {
+        case .notMumbleURL: "Kein gültiger mumble://-Link."
+        case .invalidPort(let port): "Ungültiger Port \(port) im mumble://-Link."
+        }
+    }
+}
+
 /// Inhalt einer `mumble://`-Adresse (`mumble://name@host:port/kanal/unterkanal`).
 public struct MumbleURL: Sendable, Equatable {
     public var address: ServerAddress
@@ -65,11 +80,22 @@ public struct MumbleURL: Sendable, Equatable {
     /// Kanalpfad unter der Wurzel.
     public var channelPath: [String]
 
+    /// `nil` bei jedem Fehler; Einzelheiten liefert `init(validating:)`.
     public init?(_ string: String) {
+        guard let url = try? MumbleURL(validating: string) else { return nil }
+        self = url
+    }
+
+    /// Liest die Adresse; ein ungültiger Port wird gemeldet, nicht ersetzt.
+    public init(validating string: String) throws(MumbleURLError) {
         guard let components = URLComponents(string: string), components.scheme?.lowercased() == "mumble",
-              var host = components.host, !host.isEmpty else { return nil }
+              var host = components.host, !host.isEmpty else { throw .notMumbleURL }
         if host.hasPrefix("[") && host.hasSuffix("]") { host = String(host.dropFirst().dropLast()) }
-        let port = components.port.flatMap { UInt16(exactly: $0) } ?? ServerAddress.defaultPort
+        var port = ServerAddress.defaultPort
+        if let explicitPort = components.port {
+            guard let valid = UInt16(exactly: explicitPort), valid > 0 else { throw .invalidPort(explicitPort) }
+            port = valid
+        }
         address = ServerAddress(host: host, port: port)
         username = components.user?.removingPercentEncoding.flatMap { $0.isEmpty ? nil : $0 }
         password = components.password?.removingPercentEncoding.flatMap { $0.isEmpty ? nil : $0 }

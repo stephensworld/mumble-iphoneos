@@ -14,9 +14,17 @@ struct MumbleApp: App {
             RootView()
                 .environment(model)
                 .onOpenURL { url in
-                    if let link = MumbleURL(url.absoluteString) {
-                        model.incomingLink = link
+                    do {
+                        model.incomingLink = try MumbleURL(validating: url.absoluteString)
+                    } catch {
+                        model.linkError = "\(error)"
                     }
+                }
+                .alert("Link nicht verwendbar",
+                       isPresented: Binding(get: { model.linkError != nil }, set: { if !$0 { model.linkError = nil } })) {
+                    Button("OK", role: .cancel) { model.linkError = nil }
+                } message: {
+                    Text(model.linkError ?? "")
                 }
         }
         .modelContainer(for: FavoriteServer.self)

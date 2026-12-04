@@ -43,6 +43,8 @@ final class AppModel {
     private(set) var audioError: String?
     /// Geöffneter `mumble://`-Link, den die Serverliste als neuen Eintrag anbietet.
     var incomingLink: MumbleURL?
+    /// Fehler beim Lesen eines geöffneten Links, zur Anzeige.
+    var linkError: String?
     let log = AppLog()
 
     // MARK: Chat
