@@ -61,6 +61,9 @@ let package = Package(
                 .define("HAVE_LRINTF", to: "1"),
                 .define("HAVE_LRINT", to: "1"),
                 .define("PACKAGE_VERSION", to: "\"1.6.1\""),
+                // Debug ist bewusst unoptimiert; den Hinweis von libopus
+                // dazu unterdrücken. Release (Archiv) übersetzt optimiert.
+                .define("OPUS_WILL_BE_SLOW", .when(configuration: .debug)),
             ]
         ),
         // OCB2-AES128 (CryptState) für den Sprachkanal.

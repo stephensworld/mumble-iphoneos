@@ -73,8 +73,9 @@ Linux-Integrationstest ist auf macOS abgeschaltet.
 
 **App:** siehe `TESTEN-MAC.md` (XcodeGen, `App/project.yml`).
 
-In Debug-Builds meldet libopus, dass ohne Optimierung übersetzt wird;
-das ist für den Test unkritisch, Release-Builds sind optimiert.
+libopus wird in Debug-Builds ohne Optimierung übersetzt (der Hinweis
+von libopus dazu ist abgeschaltet), in Release-Builds und im Archiv für
+TestFlight optimiert (`swift build -c release`, Xcode: `-Os`).
 
 **Protobuf-Code neu erzeugen** (nach Aktualisierung der `.proto`-Dateien,
 benötigt `protoc`):
