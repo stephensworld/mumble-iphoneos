@@ -1,0 +1,120 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "Address invalid" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Adresse ungültig"
+          }
+        }
+      }
+    },
+    "Address missing" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Adresse fehlt"
+          }
+        }
+      }
+    },
+    "Channel %@" : {
+      "comment" : "Name of a channel without a name; the argument is the channel ID.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kanal %@"
+          }
+        }
+      }
+    },
+    "Invalid port %@ in the mumble:// link." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ungültiger Port %@ im mumble://-Link."
+          }
+        }
+      }
+    },
+    "Me" : {
+      "comment" : "Sender name of own chat messages.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ich"
+          }
+        }
+      }
+    },
+    "Not a valid mumble:// link." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kein gültiger mumble://-Link."
+          }
+        }
+      }
+    },
+    "Port invalid" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Port ungültig"
+          }
+        }
+      }
+    },
+    "Session %@" : {
+      "comment" : "Sender name of a chat message from a user whose name is unknown; the argument is the session number.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sitzung %@"
+          }
+        }
+      }
+    },
+    "User name missing" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Benutzername fehlt"
+          }
+        }
+      }
+    },
+    "User name too long" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Benutzername zu lang"
+          }
+        }
+      }
+    },
+    "[Image]" : {
+      "comment" : "Placeholder for an image in the plain text of a chat message.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "[Bild]"
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}

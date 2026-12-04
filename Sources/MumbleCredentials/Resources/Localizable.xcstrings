@@ -1,0 +1,17 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "Keychain error %@" : {
+      "comment" : "Fallback when the system has no message for a keychain status code; the argument is the code.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Schlüsselbund-Fehler %@"
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}

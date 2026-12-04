@@ -51,11 +51,11 @@ struct NetworkPathTests {
     }
 
     @Test func summaries() {
-        #expect(wifi.summary == "WLAN")
-        #expect(cellular.summary == "Mobilfunk")
-        #expect(none.summary == "kein Netz")
+        #expect(matchesLocalized(wifi.summary, en: "Wi-Fi", de: "WLAN"))
+        #expect(matchesLocalized(cellular.summary, en: "Cellular", de: "Mobilfunk"))
+        #expect(matchesLocalized(none.summary, en: "no network", de: "kein Netz"))
         let hotspot = NetworkPathSnapshot(isSatisfied: true, interfaces: [.wifi], isExpensive: true, isConstrained: true)
-        #expect(hotspot.summary == "WLAN (teuer), Datensparmodus")
+        #expect(matchesLocalized(hotspot.summary, en: "Wi-Fi (expensive), Low Data Mode", de: "WLAN (teuer), Datensparmodus"))
         #expect(none.primary == nil)
     }
 }

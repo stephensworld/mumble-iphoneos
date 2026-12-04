@@ -1,6 +1,8 @@
 // Copyright (C) 2026 Stephan Eichmeier, DL4STE
 // SPDX-License-Identifier: BSD-3-Clause
 
+import Foundation
+
 /// Reliable, encrypted byte stream to the server (TLS over TCP).
 ///
 /// Implementations: `NetworkTransport` (Network.framework, Apple only),
@@ -41,15 +43,19 @@ public enum TransportError: Error, Sendable, Equatable {
     case serverCertificateRejected(fingerprint: String)
 }
 
-extension TransportError: CustomStringConvertible {
+extension TransportError: CustomStringConvertible, LocalizedError {
     public var description: String {
         switch self {
-        case .notConnected: "nicht verbunden"
-        case .alreadyConnected: "bereits verbunden"
-        case .closed: "Verbindung geschlossen"
-        case .connectionFailed(let reason): "Verbindung fehlgeschlagen: \(reason)"
+        case .notConnected: String(localized: "not connected", bundle: .module)
+        case .alreadyConnected: String(localized: "already connected", bundle: .module)
+        case .closed: String(localized: "connection closed", bundle: .module)
+        case .connectionFailed(let reason): String(localized: "connection failed: \(reason)", bundle: .module)
         case .serverCertificateRejected(let fingerprint):
-            "Serverzertifikat nicht vertraut (SHA-256 \(fingerprint.isEmpty ? "unbekannt" : fingerprint))"
+            fingerprint.isEmpty
+                ? String(localized: "server certificate not trusted (SHA-256 unknown)", bundle: .module)
+                : String(localized: "server certificate not trusted (SHA-256 \(fingerprint))", bundle: .module)
         }
     }
+
+    public var errorDescription: String? { description }
 }

@@ -7,7 +7,7 @@ import MumbleTransport
 import Security
 
 /// Error of a keychain function with the status code of the system.
-public struct KeychainError: Error, Sendable, Equatable, CustomStringConvertible {
+public struct KeychainError: Error, Sendable, Equatable, CustomStringConvertible, LocalizedError {
     public let status: OSStatus
 
     public init(_ status: OSStatus) {
@@ -15,8 +15,10 @@ public struct KeychainError: Error, Sendable, Equatable, CustomStringConvertible
     }
 
     public var description: String {
-        (SecCopyErrorMessageString(status, nil) as String?) ?? "Schlüsselbund-Fehler \(status)"
+        (SecCopyErrorMessageString(status, nil) as String?) ?? String(localized: "Keychain error \(String(status))", bundle: .module)
     }
+
+    public var errorDescription: String? { description }
 }
 
 /// A client identity (certificate and private key) in the keychain.

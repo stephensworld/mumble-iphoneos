@@ -69,10 +69,10 @@ struct ServerFavoriteTests {
         favorite.name = "Ortsverband"
         #expect(favorite.displayName == "Ortsverband")
 
-        #expect(ServerFavorite(host: "", username: "x").validationError == "Adresse fehlt")
-        #expect(ServerFavorite(host: "a b", username: "x").validationError == "Adresse ungültig")
-        #expect(ServerFavorite(host: "a.b", username: " ").validationError == "Benutzername fehlt")
-        #expect(ServerFavorite(host: "a.b", port: 0, username: "x").validationError == "Port ungültig")
+        #expect(matchesLocalized(ServerFavorite(host: "", username: "x").validationError, en: "Address missing", de: "Adresse fehlt"))
+        #expect(matchesLocalized(ServerFavorite(host: "a b", username: "x").validationError, en: "Address invalid", de: "Adresse ungültig"))
+        #expect(matchesLocalized(ServerFavorite(host: "a.b", username: " ").validationError, en: "User name missing", de: "Benutzername fehlt"))
+        #expect(matchesLocalized(ServerFavorite(host: "a.b", port: 0, username: "x").validationError, en: "Port invalid", de: "Port ungültig"))
     }
 
     @Test func codableRoundTrip() throws {

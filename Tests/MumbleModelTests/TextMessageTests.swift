@@ -36,7 +36,8 @@ struct TextMessageTests {
         #expect(F.plainText(fromHTML: "<a href=\"https://dl4ste.de\">Seite</a>") == "Seite (https://dl4ste.de)")
         #expect(F.plainText(fromHTML: "<a href='https://dl4ste.de'>https://dl4ste.de</a>") == "https://dl4ste.de")
         #expect(F.plainText(fromHTML: "<a href=https://a.b/?x=1&amp;y=2></a>") == "https://a.b/?x=1&y=2")
-        #expect(F.plainText(fromHTML: "Bild: <img src=\"data:image/png;base64,AAAA\" />") == "Bild: [Bild]")
+        #expect(matchesLocalized(F.plainText(fromHTML: "Image: <img src=\"data:image/png;base64,AAAA\" />"),
+                                en: "Image: [Image]", de: "Image: [Bild]"))
         #expect(F.plainText(fromHTML: "<img alt=\"Logo\" src=\"x\">") == "[Logo]")
     }
 
@@ -93,7 +94,7 @@ struct TextMessageTests {
 
         let unknown = ChatMessage(received: ReceivedTextMessage(actor: 99, targetSessions: [], targetChannels: [2],
                                                                 targetTrees: [], message: "x"), state: state())
-        #expect(unknown.senderName == "Sitzung 99")
+        #expect(matchesLocalized(unknown.senderName, en: "Session 99", de: "Sitzung 99"))
     }
 
     @Test func ownMessage() {

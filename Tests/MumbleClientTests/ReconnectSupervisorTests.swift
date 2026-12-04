@@ -225,7 +225,10 @@ struct ReconnectSupervisorTests {
         #expect(supervisor.handle(.network(available: true, requiresReconnect: true), at: t0 + .seconds(60))
                 == [.closeConnection, .connect(attempt: 1), .scheduleConnectTimeout(.seconds(20))])
         #expect(supervisor.isReconnecting)
-        #expect(supervisor.lastCause == .connectionLost("Netzwechsel"))
+        guard case .connectionLost(let reason) = supervisor.lastCause else {
+            Issue.record("\(String(describing: supervisor.lastCause))"); return
+        }
+        #expect(matchesLocalized(reason, en: "network change", de: "Netzwechsel"))
         // If the setup succeeds, everything is back to normal.
         #expect(supervisor.handle(.connected, at: t0 + .seconds(61)) == [.cancelConnectTimeout])
         #expect(!supervisor.isReconnecting)

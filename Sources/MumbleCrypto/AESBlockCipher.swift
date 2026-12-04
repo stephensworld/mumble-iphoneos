@@ -78,7 +78,7 @@ final class AESBlockCipher {
                 CCCryptorUpdate(cryptor, input.baseAddress, Self.blockSize, out.baseAddress, Self.blockSize, &moved)
             }
         }
-        precondition(status == kCCSuccess && moved == Self.blockSize, "AES-Blockoperation fehlgeschlagen")
+        precondition(status == kCCSuccess && moved == Self.blockSize, "AES block operation failed")
         bytes = output
 #else
         do {
@@ -88,7 +88,7 @@ final class AESBlockCipher {
                 try AES.inversePermute(&bytes, key: key)
             }
         } catch {
-            preconditionFailure("AES-Blockoperation fehlgeschlagen: \(error)")
+            preconditionFailure("AES block operation failed: \(error)")
         }
 #endif
         return Block128(bytes: bytes)

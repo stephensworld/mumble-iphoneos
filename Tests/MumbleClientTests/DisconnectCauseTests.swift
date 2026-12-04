@@ -42,7 +42,8 @@ struct DisconnectCauseTests {
         guard case .disconnected(let reason) = await client.connectionState else {
             Issue.record("not disconnected"); return
         }
-        #expect(reason?.contains("Zeitüberschreitung") == true)
+        #expect(matchesLocalized(reason, en: "Timeout: no response from the server",
+                             de: "Zeitüberschreitung: keine Antwort vom Server"))
         #expect(await transport.isClosed)
         await client.disconnect()
         // Disconnecting ourselves afterwards no longer changes the reason.

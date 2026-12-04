@@ -65,7 +65,7 @@ public struct ChatMessage: Sendable, Equatable, Identifiable {
         } else {
             kind = .server
         }
-        let senderName = message.actor.map { state.users[$0]?.name ?? "Sitzung \($0)" } ?? "Server"
+        let senderName = message.actor.map { state.users[$0]?.name ?? String(localized: "Session \(String($0))", bundle: .module) } ?? "Server"
         self.init(date: date, senderSession: message.actor, senderName: senderName,
                   text: TextMessageFormatter.plainText(fromHTML: message.message), html: message.message,
                   kind: kind, isOwn: false, targetName: Self.targetName(of: kind, state: state))
@@ -78,13 +78,13 @@ public struct ChatMessage: Sendable, Equatable, Identifiable {
         case .tree(let id): .tree(id)
         case .users(let sessions): sessions.first.map { .privateMessage(peer: $0) } ?? .server
         }
-        self.init(date: date, senderSession: state.ownSession, senderName: state.ownUser?.name ?? "Ich",
+        self.init(date: date, senderSession: state.ownSession, senderName: state.ownUser?.name ?? String(localized: "Me", bundle: .module),
                   text: text, html: html, kind: kind, isOwn: true, targetName: Self.targetName(of: kind, state: state))
     }
 
     private static func targetName(of kind: Kind, state: ServerState) -> String? {
         switch kind {
-        case .channel(let id), .tree(let id): state.channels[id].map { $0.name.isEmpty ? "Kanal \(id)" : $0.name }
+        case .channel(let id), .tree(let id): state.channels[id].map { $0.name.isEmpty ? String(localized: "Channel \(String(id))", bundle: .module) : $0.name }
         case .privateMessage(let peer): state.users[peer]?.name
         case .server: nil
         }
@@ -167,7 +167,7 @@ public enum TextMessageFormatter {
             case "td", "th":
                 if !tag.isClosing, let last = output.last, last != "\n", last != " " { output.append(" ") }
             case "img":
-                output.append(tag.attribute("alt").flatMap { $0.isEmpty ? nil : "[\($0)]" } ?? "[Bild]")
+                output.append(tag.attribute("alt").flatMap { $0.isEmpty ? nil : "[\($0)]" } ?? String(localized: "[Image]", bundle: .module))
             case "a":
                 if tag.isClosing {
                     if let href = linkHref, let start = linkTextStart {

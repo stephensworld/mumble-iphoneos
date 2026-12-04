@@ -181,7 +181,7 @@ public struct ReconnectSupervisor: Sendable {
 
         case .connectTimedOut:
             guard case .connecting = phase else { return [] }
-            return connectionEnded(.connectFailed("Zeitüberschreitung beim Verbinden"), closing: true)
+            return connectionEnded(.connectFailed(String(localized: "Connection timed out", bundle: .module)), closing: true)
 
         case .retryTimerFired:
             guard case .waitingToRetry(let attempt, _) = phase else { return [] }
@@ -210,7 +210,7 @@ public struct ReconnectSupervisor: Sendable {
                     failures = 0
                 }
                 connectedAt = nil
-                lastCause = .connectionLost("Netzwechsel")
+                lastCause = .connectionLost(String(localized: "network change", bundle: .module))
                 let attempt = failures + 1
                 return [.closeConnection] + beginConnecting(attempt: attempt)
             case .idle, .stopped:

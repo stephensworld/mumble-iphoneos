@@ -60,7 +60,7 @@ public enum DER {
     }
 
     public static func integer(_ value: Int) -> [UInt8] {
-        precondition(value >= 0, "nur nicht negative Zahlen")
+        precondition(value >= 0, "non-negative numbers only")
         var bytes: [UInt8] = []
         var rest = value
         repeat {
@@ -334,7 +334,7 @@ public struct ASN1ObjectIdentifier: Sendable, Hashable, CustomStringConvertible,
     public let components: [UInt64]
 
     public init(_ components: [UInt64]) {
-        precondition(components.count >= 2, "OID braucht mindestens zwei Bestandteile")
+        precondition(components.count >= 2, "an OID needs at least two components")
         self.components = components
     }
 

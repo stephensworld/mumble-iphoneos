@@ -58,7 +58,7 @@ public struct ServerAddress: Sendable, Hashable, CustomStringConvertible {
 }
 
 /// Error while reading a `mumble://` address.
-public enum MumbleURLError: Error, Sendable, Equatable, CustomStringConvertible {
+public enum MumbleURLError: Error, Sendable, Equatable, CustomStringConvertible, LocalizedError {
     /// Not a `mumble://` link, or no host.
     case notMumbleURL
     /// Port outside of 1…65535.
@@ -66,10 +66,12 @@ public enum MumbleURLError: Error, Sendable, Equatable, CustomStringConvertible 
 
     public var description: String {
         switch self {
-        case .notMumbleURL: "Kein gültiger mumble://-Link."
-        case .invalidPort(let port): "Ungültiger Port \(port) im mumble://-Link."
+        case .notMumbleURL: String(localized: "Not a valid mumble:// link.", bundle: .module)
+        case .invalidPort(let port): String(localized: "Invalid port \(String(port)) in the mumble:// link.", bundle: .module)
         }
     }
+
+    public var errorDescription: String? { description }
 }
 
 /// Content of a `mumble://` address (`mumble://name@host:port/channel/subchannel`).
@@ -160,11 +162,11 @@ public struct ServerFavorite: Sendable, Equatable, Codable {
     /// Reason why the entry cannot be saved; `nil` if valid.
     public var validationError: String? {
         let favorite = normalized()
-        if favorite.host.isEmpty { return "Adresse fehlt" }
-        if !ServerAddress.isPlausibleHost(Substring(favorite.host)) { return "Adresse ungültig" }
-        if favorite.port == 0 { return "Port ungültig" }
-        if favorite.username.isEmpty { return "Benutzername fehlt" }
-        if favorite.username.count > 128 { return "Benutzername zu lang" }
+        if favorite.host.isEmpty { return String(localized: "Address missing", bundle: .module) }
+        if !ServerAddress.isPlausibleHost(Substring(favorite.host)) { return String(localized: "Address invalid", bundle: .module) }
+        if favorite.port == 0 { return String(localized: "Port invalid", bundle: .module) }
+        if favorite.username.isEmpty { return String(localized: "User name missing", bundle: .module) }
+        if favorite.username.count > 128 { return String(localized: "User name too long", bundle: .module) }
         return nil
     }
 

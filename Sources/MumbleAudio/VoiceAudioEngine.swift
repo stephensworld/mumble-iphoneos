@@ -525,14 +525,14 @@ public actor VoiceAudioEngine {
 
     private nonisolated static func describe(_ reason: AVAudioSession.RouteChangeReason) -> String {
         switch reason {
-        case .newDeviceAvailable: "neues Gerät"
-        case .oldDeviceUnavailable: "Gerät entfernt"
-        case .categoryChange: "Kategorie"
-        case .override: "Umschaltung"
-        case .wakeFromSleep: "Aufwachen"
-        case .noSuitableRouteForCategory: "kein passender Weg"
-        case .routeConfigurationChange: "Konfiguration"
-        default: "unbekannt"
+        case .newDeviceAvailable: "new device"
+        case .oldDeviceUnavailable: "device removed"
+        case .categoryChange: "category"
+        case .override: "override"
+        case .wakeFromSleep: "wake from sleep"
+        case .noSuitableRouteForCategory: "no suitable route"
+        case .routeConfigurationChange: "configuration"
+        default: "unknown"
         }
     }
 
@@ -598,7 +598,7 @@ public actor VoiceAudioEngine {
         guard automaticRebuilds.count < Self.maximumRebuildBurst else {
             if automaticRebuilds.count == Self.maximumRebuildBurst {
                 automaticRebuilds.append(now)   // report only once
-                eventContinuation.yield(.error("Audio-Engine wiederholt neu aufgebaut; bitte neu starten"))
+                eventContinuation.yield(.error(String(localized: "Audio engine rebuilt repeatedly; please restart", bundle: .module)))
             }
             return false
         }
@@ -627,6 +627,15 @@ public enum CaptureError: Error, Sendable, Equatable {
     case noInput
     /// Conversion to 48 kHz not possible.
     case converterUnavailable
+}
+
+extension CaptureError: LocalizedError {
+    public var errorDescription: String? {
+        switch self {
+        case .noInput: String(localized: "No microphone available", bundle: .module)
+        case .converterUnavailable: String(localized: "Audio conversion to 48 kHz not possible", bundle: .module)
+        }
+    }
 }
 
 /// Path of the recording from the real-time thread to encoding.

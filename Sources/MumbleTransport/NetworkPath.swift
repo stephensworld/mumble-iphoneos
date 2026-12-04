@@ -1,6 +1,8 @@
 // Copyright (C) 2026 Stephan Eichmeier, DL4STE
 // SPDX-License-Identifier: BSD-3-Clause
 
+import Foundation
+
 /// State of the network path, independent of Network.framework (so that
 /// the decision about reconnecting can be tested on Linux too).
 public struct NetworkPathSnapshot: Sendable, Equatable {
@@ -43,12 +45,12 @@ public struct NetworkPathSnapshot: Sendable, Equatable {
         return old == .cellular && (new == .wifi || new == .wiredEthernet)
     }
 
-    /// Short description for the log and the status line, such as "Wi-Fi" or "No network".
+    /// Short description for the log and the status line, such as "Wi-Fi" or "no network".
     public var summary: String {
-        guard let primary else { return "kein Netz" }
+        guard let primary else { return String(localized: "no network", bundle: .module) }
         var text = primary.displayName
-        if isExpensive && primary != .cellular { text += " (teuer)" }
-        if isConstrained { text += ", Datensparmodus" }
+        if isExpensive && primary != .cellular { text = String(localized: "\(text) (expensive)", bundle: .module) }
+        if isConstrained { text = String(localized: "\(text), Low Data Mode", bundle: .module) }
         return text
     }
 }
@@ -56,11 +58,11 @@ public struct NetworkPathSnapshot: Sendable, Equatable {
 extension NetworkPathSnapshot.Interface {
     public var displayName: String {
         switch self {
-        case .wifi: "WLAN"
-        case .cellular: "Mobilfunk"
-        case .wiredEthernet: "Ethernet"
-        case .loopback: "Loopback"
-        case .other: "Andere (VPN o. ä.)"
+        case .wifi: String(localized: "Wi-Fi", bundle: .module)
+        case .cellular: String(localized: "Cellular", bundle: .module)
+        case .wiredEthernet: String(localized: "Ethernet", bundle: .module)
+        case .loopback: String(localized: "Loopback", bundle: .module)
+        case .other: String(localized: "Other (VPN etc.)", bundle: .module)
         }
     }
 }

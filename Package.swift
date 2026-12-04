@@ -6,6 +6,9 @@ import PackageDescription
 
 let package = Package(
     name: "MumbleKitSwift",
+    // User-facing texts (errors, disconnect reasons) are English; German
+    // translations live in Sources/<Target>/Resources/Localizable.xcstrings.
+    defaultLocalization: "en",
     platforms: [
         .iOS(.v17),
         .macOS(.v14),
@@ -43,7 +46,8 @@ let package = Package(
         // Server state: channel tree, users.
         .target(
             name: "MumbleModel",
-            dependencies: ["MumbleProtocol", "MumbleProto"]
+            dependencies: ["MumbleProtocol", "MumbleProto"],
+            resources: [.process("Resources")]
         ),
         // libopus (BSD 3-Clause), unmodified sources from the release in
         // Sources/COpus/opus, public headers in Sources/COpus/include.
@@ -81,7 +85,8 @@ let package = Package(
         // AVAudioEngine (Apple only).
         .target(
             name: "MumbleAudio",
-            dependencies: ["COpus", "MumbleProtocol"]
+            dependencies: ["COpus", "MumbleProtocol"],
+            resources: [.process("Resources")]
         ),
         // Transport abstraction, Network.framework implementation (Apple only).
         // Fingerprints via CryptoKit, on Linux via swift-crypto.
@@ -90,14 +95,16 @@ let package = Package(
             dependencies: [
                 "MumbleProtocol", "MumbleProto",
                 .product(name: "Crypto", package: "swift-crypto", condition: .when(platforms: [.linux])),
-            ]
+            ],
+            resources: [.process("Resources")]
         ),
         // Facade for the app: control channel, voice channel (UDP/tunnel),
         // state and receiving combined.
         .target(
             name: "MumbleClient",
             dependencies: ["MumbleProto", "MumbleProtocol", "MumbleModel", "MumbleTransport",
-                           "MumbleCrypto", "MumbleAudio"]
+                           "MumbleCrypto", "MumbleAudio"],
+            resources: [.process("Resources")]
         ),
         // Client certificates: generation (RSA 2048, self-signed), reading and
         // writing PKCS#12, storage in the keychain (Apple only).
@@ -107,7 +114,8 @@ let package = Package(
                 "MumbleTransport",
                 .product(name: "Crypto", package: "swift-crypto"),
                 .product(name: "CryptoExtras", package: "swift-crypto"),
-            ]
+            ],
+            resources: [.process("Resources")]
         ),
         // Umbrella module for the app.
         .target(

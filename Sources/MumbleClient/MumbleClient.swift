@@ -161,7 +161,7 @@ public actor MumbleClient {
         do {
             transmitter = try VoiceTransmitter(settings: transmitSettings)
         } catch {
-            preconditionFailure("Opus-Encoder nicht verfügbar: \(error)")
+            preconditionFailure("Opus encoder not available: \(error)")
         }
         control = ControlConnection(transport: controlTransport)
         self.controlTransport = controlTransport
@@ -476,7 +476,7 @@ public actor MumbleClient {
     private func checkPingTimeout(_ timeout: Duration) async -> Bool {
         guard ContinuousClock.now - lastReceived > timeout else { return false }
         if case .disconnected = connectionState { return true }
-        connectionEnded(reason: "Zeitüberschreitung: keine Antwort vom Server", cause: .pingTimeout)
+        connectionEnded(reason: String(localized: "Timeout: no response from the server", bundle: .module), cause: .pingTimeout)
         await control.close()
         return true
     }
@@ -525,10 +525,12 @@ public actor MumbleClient {
                 await receiver.start()
                 await voice.startUDP()
             case .rejected(let type, let reason):
-                let text = reason ?? type.map { "\($0)" } ?? "abgelehnt"
+                let text = reason ?? type.map { "\($0)" } ?? String(localized: "rejected", bundle: .module)
                 connectionEnded(reason: text, cause: .rejected(type, reason: reason))
             case .ownUserRemoved(_, let reason, let banned):
-                connectionEnded(reason: reason ?? (banned ? "gebannt" : "vom Server entfernt"),
+                let fallback = banned ? String(localized: "banned", bundle: .module)
+                    : String(localized: "removed by the server", bundle: .module)
+                connectionEnded(reason: reason ?? fallback,
                                 cause: .removed(reason: reason, banned: banned))
             default:
                 break
