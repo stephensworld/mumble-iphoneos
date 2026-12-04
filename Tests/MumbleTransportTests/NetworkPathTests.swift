@@ -1,0 +1,61 @@
+// Copyright (C) 2026 Stephan Eichmeier, DL4STE
+// SPDX-License-Identifier: BSD-3-Clause
+
+import Testing
+@testable import MumbleTransport
+
+@Suite("Netzweg: Neuaufbau nach Wechsel")
+struct NetworkPathTests {
+    private let wifi = NetworkPathSnapshot(isSatisfied: true, interfaces: [.wifi, .cellular])
+    private let wifiOnly = NetworkPathSnapshot(isSatisfied: true, interfaces: [.wifi])
+    private let cellular = NetworkPathSnapshot(isSatisfied: true, interfaces: [.cellular], isExpensive: true)
+    private let none = NetworkPathSnapshot(isSatisfied: false, interfaces: [])
+
+    @Test func wifiLostToCellularRequiresReconnect() {
+        #expect(cellular.requiresReconnect(from: wifi))
+        #expect(cellular.requiresReconnect(from: wifiOnly))
+    }
+
+    @Test func cellularToWifiRequiresReconnect() {
+        // Mobilfunk bleibt verfügbar, WLAN ist aber besser und billiger.
+        #expect(wifi.requiresReconnect(from: cellular))
+        let wired = NetworkPathSnapshot(isSatisfied: true, interfaces: [.wiredEthernet, .cellular])
+        #expect(wired.requiresReconnect(from: cellular))
+    }
+
+    @Test func networkBackRequiresReconnect() {
+        #expect(wifi.requiresReconnect(from: none))
+        #expect(cellular.requiresReconnect(from: none))
+    }
+
+    @Test func noNetworkNeverRequiresReconnect() {
+        #expect(!none.requiresReconnect(from: wifi))
+        #expect(!none.requiresReconnect(from: none))
+    }
+
+    @Test func sameInterfaceKeepsConnection() {
+        #expect(!wifiOnly.requiresReconnect(from: wifi))
+        #expect(!wifi.requiresReconnect(from: wifiOnly))
+        var constrained = cellular
+        constrained.isConstrained = true
+        #expect(!constrained.requiresReconnect(from: cellular))
+    }
+
+    @Test func vpnOnTopOfOldInterfaceKeepsConnection() {
+        // VPN kommt hinzu, WLAN bleibt verfügbar: kein Zwang zum Neuaufbau.
+        let vpn = NetworkPathSnapshot(isSatisfied: true, interfaces: [.other, .wifi])
+        #expect(!vpn.requiresReconnect(from: wifi))
+        // VPN statt WLAN, WLAN weg: neu aufbauen.
+        let vpnOverCellular = NetworkPathSnapshot(isSatisfied: true, interfaces: [.other, .cellular])
+        #expect(vpnOverCellular.requiresReconnect(from: wifi))
+    }
+
+    @Test func summaries() {
+        #expect(wifi.summary == "WLAN")
+        #expect(cellular.summary == "Mobilfunk")
+        #expect(none.summary == "kein Netz")
+        let hotspot = NetworkPathSnapshot(isSatisfied: true, interfaces: [.wifi], isExpensive: true, isConstrained: true)
+        #expect(hotspot.summary == "WLAN (teuer), Datensparmodus")
+        #expect(none.primary == nil)
+    }
+}
