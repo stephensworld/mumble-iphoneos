@@ -210,6 +210,9 @@ struct ReconnectSupervisorTests {
         var supervisor = makeSupervisor()
         connected(&supervisor)
         _ = supervisor.handle(.disconnected(.pingTimeout), at: t0 + .seconds(60))
+        // Kleine Änderung am selben Netz: Wartezeit läuft weiter.
+        #expect(supervisor.handle(.network(available: true, requiresReconnect: false), at: t0).isEmpty)
+        #expect(supervisor.phase == .waitingToRetry(attempt: 1, delay: .seconds(1)))
         #expect(supervisor.handle(.network(available: true, requiresReconnect: true), at: t0)
                 == [.cancelRetry, .connect(attempt: 1), .scheduleConnectTimeout(.seconds(20))])
     }

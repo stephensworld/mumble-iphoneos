@@ -59,7 +59,8 @@ public struct ReconnectPolicy: Sendable, Equatable {
 /// - Kick, Bann, falsches Passwort, abgelehntes Zertifikat oder eigene
 ///   Trennung beenden die Sitzung (`DisconnectCause.allowsReconnect`).
 /// - Ohne Netz wird nicht gezählt und nicht probiert; kommt das Netz
-///   zurück, folgt sofort ein Versuch.
+///   zurück oder wechselt es während einer Wartezeit, folgt sofort ein
+///   Versuch.
 /// - Wechselt das Netz so, dass die bestehende Verbindung nicht mehr trägt
 ///   (`requiresReconnect`), wird sofort neu aufgebaut.
 public struct ReconnectSupervisor: Sendable {
@@ -190,9 +191,14 @@ public struct ReconnectSupervisor: Sendable {
             isNetworkAvailable = available
             switch phase {
             case .waitingToRetry(let attempt, _):
-                if available { return [.cancelRetry] + beginConnecting(attempt: attempt) }
-                phase = .waitingForNetwork(attempt: attempt)
-                return [.cancelRetry]
+                guard available else {
+                    phase = .waitingForNetwork(attempt: attempt)
+                    return [.cancelRetry]
+                }
+                // Anderes Netz: nicht bis zum Ablauf warten. Kleinere
+                // Änderungen am selben Netz lassen die Wartezeit laufen.
+                guard requiresReconnect else { return [] }
+                return [.cancelRetry] + beginConnecting(attempt: attempt)
             case .waitingForNetwork(let attempt):
                 guard available else { return [] }
                 return beginConnecting(attempt: attempt)
