@@ -19,6 +19,7 @@ let package = Package(
         .library(name: "MumbleModel", targets: ["MumbleModel"]),
         .library(name: "MumbleTransport", targets: ["MumbleTransport"]),
         .library(name: "MumbleCrypto", targets: ["MumbleCrypto"]),
+        .library(name: "MumbleAudio", targets: ["MumbleAudio"]),
     ],
     dependencies: [
         .package(url: "https://github.com/apple/swift-protobuf.git", from: "1.42.0"),
@@ -77,6 +78,13 @@ let package = Package(
                 .product(name: "CryptoExtras", package: "swift-crypto"),
             ]
         ),
+        // Opus wrapper, jitter buffer, per-speaker receiving, output via
+        // AVAudioEngine (Apple only).
+        .target(
+            name: "MumbleAudio",
+            dependencies: ["COpus", "MumbleProtocol"],
+            resources: [.process("Resources")]
+        ),
         // Transport abstraction, Network.framework implementation (Apple only).
         // Fingerprints via CryptoKit, on Linux via swift-crypto.
         .target(
@@ -102,6 +110,10 @@ let package = Package(
         .testTarget(
             name: "MumbleCryptoTests",
             dependencies: ["MumbleCrypto"]
+        ),
+        .testTarget(
+            name: "MumbleAudioTests",
+            dependencies: ["MumbleAudio", "MumbleProtocol"]
         ),
     ],
     swiftLanguageModes: [.v6]

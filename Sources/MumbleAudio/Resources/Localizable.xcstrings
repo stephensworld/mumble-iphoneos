@@ -1,0 +1,36 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "Audio conversion to 48 kHz not possible" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Audiowandlung auf 48 kHz nicht möglich"
+          }
+        }
+      }
+    },
+    "Audio engine rebuilt repeatedly; please restart" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Audio-Engine wiederholt neu aufgebaut; bitte neu starten"
+          }
+        }
+      }
+    },
+    "No microphone available" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kein Mikrofon verfügbar"
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}
