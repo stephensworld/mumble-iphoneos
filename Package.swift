@@ -15,6 +15,7 @@ let package = Package(
     ],
     products: [
         .library(name: "MumbleProto", targets: ["MumbleProto"]),
+        .library(name: "MumbleProtocol", targets: ["MumbleProtocol"]),
     ],
     dependencies: [
         .package(url: "https://github.com/apple/swift-protobuf.git", from: "1.42.0"),
@@ -24,6 +25,15 @@ let package = Package(
         .target(
             name: "MumbleProto",
             dependencies: [.product(name: "SwiftProtobuf", package: "swift-protobuf")]
+        ),
+        // Framing, message types, version encoding.
+        .target(
+            name: "MumbleProtocol",
+            dependencies: ["MumbleProto"]
+        ),
+        .testTarget(
+            name: "MumbleProtocolTests",
+            dependencies: ["MumbleProtocol", "MumbleProto"]
         ),
     ],
     swiftLanguageModes: [.v6]
