@@ -20,6 +20,7 @@ let package = Package(
         .library(name: "MumbleTransport", targets: ["MumbleTransport"]),
         .library(name: "MumbleCrypto", targets: ["MumbleCrypto"]),
         .library(name: "MumbleAudio", targets: ["MumbleAudio"]),
+        .library(name: "MumbleCredentials", targets: ["MumbleCredentials"]),
     ],
     dependencies: [
         .package(url: "https://github.com/apple/swift-protobuf.git", from: "1.42.0"),
@@ -95,6 +96,17 @@ let package = Package(
             ],
             resources: [.process("Resources")]
         ),
+        // Client certificates: generation (RSA 2048, self-signed), reading and
+        // writing PKCS#12, storage in the keychain (Apple only).
+        .target(
+            name: "MumbleCredentials",
+            dependencies: [
+                "MumbleTransport",
+                .product(name: "Crypto", package: "swift-crypto"),
+                .product(name: "CryptoExtras", package: "swift-crypto"),
+            ],
+            resources: [.process("Resources")]
+        ),
         .testTarget(
             name: "MumbleProtocolTests",
             dependencies: ["MumbleProtocol", "MumbleProto"]
@@ -114,6 +126,10 @@ let package = Package(
         .testTarget(
             name: "MumbleAudioTests",
             dependencies: ["MumbleAudio", "MumbleProtocol"]
+        ),
+        .testTarget(
+            name: "MumbleCredentialsTests",
+            dependencies: ["MumbleCredentials", "MumbleTransport"]
         ),
     ],
     swiftLanguageModes: [.v6]
