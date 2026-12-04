@@ -5,6 +5,7 @@ import AudioToolbox
 import Foundation
 import MumbleKit
 import Observation
+import UIKit
 import UserNotifications
 
 /// State of the app: connection, client, server state, audio, chat.
@@ -312,23 +313,47 @@ final class AppModel {
             }
         })
         let microphone = self.microphone
+        // One start for the whole session: the audio session is configured
+        // and activated once and the engine runs with input and output until
+        // the session ends. Push-to-talk and voice activity only gate
+        // sending; the running input keeps the app alive in the background.
         let start = Task {
+            let options = AppSettings.audioOptions
+            let permitted = await VoiceAudioEngine.requestRecordPermission()
+            if !permitted {
+                self.log.add("No microphone permission: receive only (Settings > Privacy > Microphone)")
+                self.audioError = String(localized: "No microphone permission")
+            }
             do {
                 await output.setVolume(AppSettings.playbackVolume)
                 // Without a source at first; replacePlayback attaches playback
                 // to the respective client.
-                try await output.start(playing: AsyncStream<DecodedVoiceFrame> { $0.finish() })
-                self.log.add("Audio output started")
+                let silence = AsyncStream<DecodedVoiceFrame> { $0.finish() }
+                if permitted {
+                    try await output.start(playing: silence, capture: { samples in
+                        microphone.process(samples)
+                    }, captureStopped: {
+                        microphone.endTransmission()
+                    })
+                } else {
+                    try await output.start(playing: silence)
+                }
+                let recording = await output.isCapturing
+                self.microphoneAvailable = recording
+                if recording {
+                    self.log.add("Audio started with recording (voice processing "
+                                 + "\(options.voiceProcessing ? "on" : "off"), "
+                                 + "\(options.lowLatencyCapture ? "Sink" : "Tap"))")
+                } else {
+                    self.log.add("Audio started, playback only")
+                    if permitted, let message = await output.lastError { self.audioError = message }
+                }
             } catch {
                 self.audioError = error.localizedDescription
-                self.log.add("Audio output failed: \(error.localizedDescription)")
+                self.log.add("Audio failed to start: \(error.localizedDescription)")
             }
         }
         audioStart = start
-        sessionTasks.append(Task {
-            await start.value
-            await self.startMicrophone(engine: output, microphone: microphone)
-        })
         hardwareButtons.update(enabled: AppSettings.headsetButtonPushToTalk, title: serverName ?? "Mumble",
                                subtitle: nil)
         systemPushToTalk.sessionStarted(name: serverName ?? "Mumble")
@@ -601,28 +626,6 @@ final class AppModel {
         }
     }
 
-    private func startMicrophone(engine: VoiceAudioEngine, microphone: MicrophoneTarget) async {
-        guard await VoiceAudioEngine.requestRecordPermission() else {
-            log.add("No microphone permission: receive only (Settings > Privacy > Microphone)")
-            audioError = String(localized: "No microphone permission")
-            return
-        }
-        do {
-            try await engine.startCapture({ samples in
-                microphone.process(samples)
-            }, stopped: {
-                microphone.endTransmission()
-            })
-            microphoneAvailable = true
-            let options = AppSettings.audioOptions
-            log.add("Recording started (voice processing \(options.voiceProcessing ? "on" : "off"), "
-                    + "\(options.lowLatencyCapture ? "Sink" : "Tap"))")
-        } catch {
-            audioError = error.localizedDescription
-            log.add("Recording failed: \(error.localizedDescription)")
-        }
-    }
-
     private func logAudioEvent(_ event: VoiceAudioEngine.Event) {
         switch event {
         case .interruptionBegan:
@@ -634,9 +637,11 @@ final class AppModel {
                     : "Interruption ended, audio paused (resumes in the foreground)")
         case .routeChanged(let reason, let output):
             log.add("Audio route: \(reason) → \(output)")
-        case .rebuilt:
+        case .restarted(let reason):
             isAudioSuspended = false
-            log.add("Audio engine rebuilt")
+            log.add("Audio engine restarted (\(reason))")
+        case .log(let text):
+            log.add("Audio: \(text)")
         case .captureFormat(let rate, let channels):
             log.add("Microphone: \(Int(rate)) Hz, \(channels) channel(s)")
         case .error(let message):
@@ -651,7 +656,7 @@ final class AppModel {
         guard let output else { return }
         Task {
             do {
-                try await output.restart()
+                try await output.restart(reason: "resume")
                 self.isAudioSuspended = false
                 self.audioError = nil
                 self.log.add("Audio resumed")
@@ -664,25 +669,35 @@ final class AppModel {
 
     // MARK: Foreground and background
 
-    /// The app comes to the foreground or goes to the background.
+    /// The app comes to the foreground or goes to the background. Going to
+    /// the background changes nothing: the audio session stays active and
+    /// the engine keeps running with its input, which is what makes iOS
+    /// keep the app alive. Nothing is activated from the background (iOS
+    /// refuses that). In the foreground stopped or interrupted audio is
+    /// restarted. The state is logged both times.
     func scenePhaseChanged(isActive: Bool) {
         isInForeground = isActive
         updateBackgroundReconnectLimit()
         guard isSessionActive else { return }
         log.add(isActive ? "Foreground" : "Background")
-        guard isActive, let output else { return }
-        let started = audioStart
-        Task {
-            // If the engine is stopped (interruption without resumption),
-            // restart it now; in the foreground the app is always allowed to.
-            await started?.value
-            let running = await output.isRunning
-            if self.isAudioSuspended || !running {
-                self.resumeAudio()
+        if let output {
+            let started = audioStart
+            let phase = isActive ? "foreground" : "background"
+            Task {
+                await started?.value
+                guard self.output === output else { return }
+                let recovery = await output.applicationChangedPhase(isForeground: isActive)
+                let running = await output.isRunning
+                let state = await output.diagnostics()
+                if recovery != .none, running {
+                    self.isAudioSuspended = false
+                    if isActive { self.audioError = nil }
+                }
+                self.log.add("Audio (\(phase)): \(state)")
             }
         }
         // If an attempt is waiting, do not wait for the timer.
-        reconnectNow()
+        if isActive, case .waitingToRetry = supervisor.phase { reconnectNow() }
     }
 
     // MARK: Network path

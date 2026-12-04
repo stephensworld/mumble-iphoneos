@@ -199,7 +199,14 @@ again.
 1. **30 minutes locked:** Connect, lock the screen, leave the iPhone
    alone. Speak on the desktop every few minutes: audio comes through the
    whole time. Then unlock: still "Connected", no gap in the log. Note the
-   battery usage in *Settings > Battery*.
+   battery usage in *Settings > Battery*. While connected, the orange
+   microphone indicator stays on (also on the Home Screen and when nobody
+   transmits): the input runs for the whole session, which is what makes
+   iOS keep the app alive. Right after "Background" the log shows "Audio
+   (background): engine running, …, capture on, …". If it says "engine
+   stopped", or the log shows "Audio: configuration change #n: engine
+   stopped", "Audio engine restarted (…)" or "Audio: session activation
+   failed", please report it with the log.
 2. **Wi-Fi → cellular:** Connected via Wi-Fi, screen locked, then leave
    the Wi-Fi or turn it off at the router (the Wi-Fi symbol in Control
    Center only disconnects, that is enough too). Expected: "Network:
