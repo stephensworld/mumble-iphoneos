@@ -14,12 +14,14 @@ let package = Package(
         .macOS(.v14),
     ],
     products: [
+        .library(name: "MumbleKit", targets: ["MumbleKit"]),
         .library(name: "MumbleProto", targets: ["MumbleProto"]),
         .library(name: "MumbleProtocol", targets: ["MumbleProtocol"]),
         .library(name: "MumbleModel", targets: ["MumbleModel"]),
         .library(name: "MumbleTransport", targets: ["MumbleTransport"]),
         .library(name: "MumbleCrypto", targets: ["MumbleCrypto"]),
         .library(name: "MumbleAudio", targets: ["MumbleAudio"]),
+        .library(name: "MumbleClient", targets: ["MumbleClient"]),
         .library(name: "MumbleCredentials", targets: ["MumbleCredentials"]),
     ],
     dependencies: [
@@ -96,6 +98,14 @@ let package = Package(
             ],
             resources: [.process("Resources")]
         ),
+        // Facade for the app: control channel, voice channel (UDP/tunnel),
+        // state and receiving combined.
+        .target(
+            name: "MumbleClient",
+            dependencies: ["MumbleProto", "MumbleProtocol", "MumbleModel", "MumbleTransport",
+                           "MumbleCrypto", "MumbleAudio"],
+            resources: [.process("Resources")]
+        ),
         // Client certificates: generation (RSA 2048, self-signed), reading and
         // writing PKCS#12, storage in the keychain (Apple only).
         .target(
@@ -106,6 +116,12 @@ let package = Package(
                 .product(name: "CryptoExtras", package: "swift-crypto"),
             ],
             resources: [.process("Resources")]
+        ),
+        // Umbrella module for the app.
+        .target(
+            name: "MumbleKit",
+            dependencies: ["MumbleProto", "MumbleProtocol", "MumbleModel", "MumbleTransport",
+                           "MumbleCrypto", "MumbleAudio", "MumbleClient", "MumbleCredentials"]
         ),
         .testTarget(
             name: "MumbleProtocolTests",
@@ -126,6 +142,10 @@ let package = Package(
         .testTarget(
             name: "MumbleAudioTests",
             dependencies: ["MumbleAudio", "MumbleProtocol"]
+        ),
+        .testTarget(
+            name: "MumbleClientTests",
+            dependencies: ["MumbleClient", "MumbleTransport", "MumbleCrypto", "MumbleProtocol", "MumbleModel", "MumbleProto"]
         ),
         .testTarget(
             name: "MumbleCredentialsTests",

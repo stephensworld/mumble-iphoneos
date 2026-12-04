@@ -1,0 +1,70 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "Connection timed out" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zeitüberschreitung beim Verbinden"
+          }
+        }
+      }
+    },
+    "Timeout: no response from the server" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zeitüberschreitung: keine Antwort vom Server"
+          }
+        }
+      }
+    },
+    "banned" : {
+      "comment" : "Disconnect reason when the server banned the user without giving a reason.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "gebannt"
+          }
+        }
+      }
+    },
+    "network change" : {
+      "comment" : "Reason for reconnecting after the network changed.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Netzwechsel"
+          }
+        }
+      }
+    },
+    "rejected" : {
+      "comment" : "Disconnect reason when the server rejected the login without giving a reason.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "abgelehnt"
+          }
+        }
+      }
+    },
+    "removed by the server" : {
+      "comment" : "Disconnect reason when the server kicked the user without giving a reason.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "vom Server entfernt"
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}
