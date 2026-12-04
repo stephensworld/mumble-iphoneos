@@ -18,14 +18,14 @@ struct PKCS12Tests {
     }
 
     @Test func wrongPasswordIsDetected() throws {
-        let data = try PKCS12.export(Self.material, password: "geheim")
+        let data = try PKCS12.export(Self.material, password: "geheim", iterations: 2048)
         #expect(throws: PKCS12Error.wrongPassword) { try PKCS12.parse(data, password: "falsch") }
     }
 
     @Test func emptyPasswordAndUnicode() throws {
-        let empty = try PKCS12.export(Self.material, password: "")
+        let empty = try PKCS12.export(Self.material, password: "", iterations: 2048)
         #expect(try PKCS12.parse(empty, password: "") == Self.material)
-        let umlaut = try PKCS12.export(Self.material, password: "Größe")
+        let umlaut = try PKCS12.export(Self.material, password: "Größe", iterations: 2048)
         #expect(try PKCS12.parse(umlaut, password: "Größe") == Self.material)
     }
 
@@ -54,6 +54,14 @@ struct PKCS12Tests {
         #expect(pem.contains("BEGIN PRIVATE KEY"))
         #expect(pem.contains("friendlyName: Mumble"))
         #expect(pem.contains(String(decoding: OpenSSL.pem(Self.material.certificate, label: "CERTIFICATE"), as: UTF8.self)))
+
+        // Standardparameter: 600 000 Iterationen, 16 Byte MAC-Salz.
+        let (info, _) = try OpenSSL.run(["pkcs12", "-in", "id.p12", "-passin", "pass:geheim", "-info", "-noout"],
+                                        files: ["id.p12": data])
+        #expect(info.status == 0, "\(info.output)")
+        #expect(info.output.contains("MAC: sha256, Iteration 600000"), "\(info.output)")
+        #expect(info.output.contains("salt length: 16"), "\(info.output)")
+        #expect(info.output.contains("PBKDF2, AES-256-CBC, Iteration 600000"), "\(info.output)")
 
         let (wrong, _) = try OpenSSL.run(["pkcs12", "-in", "id.p12", "-passin", "pass:falsch", "-nodes", "-out", "out"],
                                          files: ["id.p12": data])

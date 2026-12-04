@@ -26,13 +26,17 @@ public enum PKCS12Error: Error, Sendable, Equatable {
 
 /// PKCS#12 (RFC 7292) für Client-Identitäten.
 ///
-/// Geschrieben wird wie von OpenSSL 3 standardmäßig: Zertifikat und
-/// Schlüssel mit PBES2 (PBKDF2-HMAC-SHA256, AES-256-CBC), Integrität über
-/// HMAC-SHA256 mit dem PKCS#12-Schlüsselableitungsverfahren. Gelesen werden
+/// Geschrieben wird im Aufbau wie von OpenSSL 3 standardmäßig: Zertifikat
+/// und Schlüssel mit PBES2 (PBKDF2-HMAC-SHA256, AES-256-CBC), Integrität
+/// über HMAC-SHA256 mit dem PKCS#12-Schlüsselableitungsverfahren, aber mit
+/// mehr Iterationen und 16 Byte MAC-Salz. Gelesen werden
 /// PBES2 mit AES und HMAC-SHA1/-SHA256/-SHA384/-SHA512, ältere Verfahren
 /// (3DES, RC2) nicht; die übernimmt auf Apple-Geräten das System.
 public enum PKCS12 {
-    public static let defaultIterations = 2048
+    /// 600 000 Runden PBKDF2-HMAC-SHA256 wie von OWASP (2023) empfohlen; das
+    /// kostet beim Import oder Export einmalig Bruchteile einer Sekunde und
+    /// gilt ebenso für den MAC, der sonst der billigere Angriffsweg wäre.
+    public static let defaultIterations = 600_000
     /// Beim Lesen erlaubte Iterationszahlen für PBKDF2 und den MAC. Mehr
     /// wäre nur ein Mittel, das Gerät minutenlang zu beschäftigen (oder bei
     /// ≥ 2³² in swift-crypto abstürzen zu lassen).
@@ -91,7 +95,7 @@ public enum PKCS12 {
         ])
 
         let authenticatedSafe = DER.sequence([certContentInfo, keyContentInfo])
-        let macSalt = randomBytes(8)
+        let macSalt = randomBytes(16)
         let macKey = deriveKey(SHA256.self, password: password, salt: macSalt, id: 3,
                                iterations: iterations, count: SHA256.byteCount)
         let mac = HMAC<SHA256>.authenticationCode(for: authenticatedSafe, using: SymmetricKey(data: macKey))
@@ -357,8 +361,13 @@ public enum PKCS12 {
         var input = stretched(salt) + stretched(passwordBytes)
         var result: [UInt8] = []
         while true {
-            var block = Array(H.hash(data: diversifier + input))
-            for _ in 1..<max(1, iterations) { block = Array(H.hash(data: block)) }
+            var digest = H.hash(data: diversifier + input)
+            for _ in 1..<max(1, iterations) {
+                var hasher = H()
+                digest.withUnsafeBytes { hasher.update(bufferPointer: $0) }
+                digest = hasher.finalize()
+            }
+            let block = Array(digest)
             result += block
             if result.count >= count { return Array(result.prefix(count)) }
             // I_j = (I_j + B + 1) mod 2^(8v) für jeden Block von I.
