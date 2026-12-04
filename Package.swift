@@ -16,6 +16,7 @@ let package = Package(
     products: [
         .library(name: "MumbleProto", targets: ["MumbleProto"]),
         .library(name: "MumbleProtocol", targets: ["MumbleProtocol"]),
+        .library(name: "MumbleModel", targets: ["MumbleModel"]),
     ],
     dependencies: [
         .package(url: "https://github.com/apple/swift-protobuf.git", from: "1.42.0"),
@@ -31,9 +32,19 @@ let package = Package(
             name: "MumbleProtocol",
             dependencies: ["MumbleProto"]
         ),
+        // Server state: channel tree, users.
+        .target(
+            name: "MumbleModel",
+            dependencies: ["MumbleProtocol", "MumbleProto"],
+            resources: [.process("Resources")]
+        ),
         .testTarget(
             name: "MumbleProtocolTests",
             dependencies: ["MumbleProtocol", "MumbleProto"]
+        ),
+        .testTarget(
+            name: "MumbleModelTests",
+            dependencies: ["MumbleModel", "MumbleProtocol", "MumbleProto"]
         ),
     ],
     swiftLanguageModes: [.v6]
