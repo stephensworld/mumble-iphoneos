@@ -28,36 +28,36 @@ NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 -------------------------------------------------------------------------------
-Enthaltene/abgeleitete Teile
+Included/derived parts
 -------------------------------------------------------------------------------
 
-Die folgenden Teile stammen von Dritten oder sind aus deren Code
-abgeleitet. Für sie gelten zusätzlich die jeweils genannten Hinweise.
+The following parts come from third parties or are derived from their
+code. The notices given for each apply to them in addition.
 
 1. Mumble (https://github.com/mumble-voip/mumble)
-   Copyright The Mumble Developers, BSD 3-Clause (Text unten).
-   - Proto/Mumble.proto, Proto/MumbleUDP.proto (unverändert) und der
-     daraus erzeugte Code in Sources/MumbleProto/
-   - Sources/MumbleCrypto/CryptState.swift: OCB2-Verschlüsselung,
-     portiert nach src/crypto/CryptStateOCB2.cpp
-   - Tests/MumbleCryptoTests/CryptStateTests.swift: Testvektoren und
-     Testfälle aus src/tests/TestCrypt
+   Copyright The Mumble Developers, BSD 3-Clause (text below).
+   - Proto/Mumble.proto, Proto/MumbleUDP.proto (unmodified) and the
+     code generated from them in Sources/MumbleProto/
+   - Sources/MumbleCrypto/CryptState.swift: OCB2 encryption,
+     ported from src/crypto/CryptStateOCB2.cpp
+   - Tests/MumbleCryptoTests/CryptStateTests.swift: test vectors and
+     test cases from src/tests/TestCrypt
    - Sources/MumbleProtocol/UDPPacket.swift, LegacyVarint.swift:
-     Paketformat nachgebildet nach MumbleProtocol.cpp und
+     packet format modeled on MumbleProtocol.cpp and
      PacketDataStream.h
 
 2. libopus (https://opus-codec.org)
    Copyright Xiph.Org, Skype Limited, Octasic, Jean-Marc Valin, Timothy
    B. Terriberry, CSIRO, Gregory Maxwell, Mark Borgerding, Erik de Castro
-   Lopo, Mozilla, Amazon; BSD 3-Clause. Unverändert in
-   Sources/COpus/opus, Lizenztext in Sources/COpus/opus/COPYING.
+   Lopo, Mozilla, Amazon; BSD 3-Clause. Unmodified in
+   Sources/COpus/opus, license text in Sources/COpus/opus/COPYING.
 
 3. Mumble for iOS (https://github.com/mumble-voip/mumble-iphoneos)
    Copyright (C) 2009-2026 The 'Mumble for iOS' Developers, BSD 3-Clause
-   (Text unten). Dieses Repository ist daraus hervorgegangen; der
-   Swift-Code ist neu geschrieben.
+   (text below). This repository grew out of it; the Swift code is
+   newly written.
 
-Lizenztext von Mumble (aus mumble-voip/mumble, Datei LICENSE):
+License text of Mumble (from mumble-voip/mumble, file LICENSE):
 
 Copyright (C) The Mumble Developers
 
@@ -95,8 +95,8 @@ please contact <license@mumble.info>.
 Mumble for iOS
 -------------------------------------------------------------------------------
 
-Lizenztext von Mumble for iOS (aus mumble-voip/mumble-iphoneos, Datei
-LICENSE, unverändert):
+License text of Mumble for iOS (from mumble-voip/mumble-iphoneos, file
+LICENSE, unmodified):
 
  Copyright (C) 2009-2026 The 'Mumble for iOS' Developers
 
