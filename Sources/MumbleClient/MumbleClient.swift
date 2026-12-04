@@ -18,10 +18,15 @@ public struct ClientConfiguration: Sendable {
     public var osVersion: String
     /// Abstand der TCP- und UDP-Pings.
     public var pingInterval: Duration
+    /// Kommt so lange nichts vom Server (er beantwortet jeden Ping), gilt
+    /// die Verbindung als tot und wird mit `DisconnectCause.pingTimeout`
+    /// beendet. `nil` schaltet die Prüfung ab.
+    public var pingTimeout: Duration?
 
     public init(username: String, password: String? = nil, tokens: [String] = [],
                 release: String = "MumbleKit-Swift", os: String = ClientConfiguration.defaultOS,
-                osVersion: String = "", pingInterval: Duration = .seconds(5)) {
+                osVersion: String = "", pingInterval: Duration = .seconds(5),
+                pingTimeout: Duration? = .seconds(30)) {
         self.username = username
         self.password = password
         self.tokens = tokens
@@ -29,6 +34,7 @@ public struct ClientConfiguration: Sendable {
         self.os = os
         self.osVersion = osVersion
         self.pingInterval = pingInterval
+        self.pingTimeout = pingTimeout
     }
 
     public static var defaultOS: String {
@@ -53,6 +59,55 @@ public enum ConnectionState: Sendable, Equatable {
     case connected
     /// Getrennt; `reason` ist bei einem Fehler oder einer Ablehnung gesetzt.
     case disconnected(reason: String?)
+}
+
+/// Warum eine Verbindung endete; entscheidet, ob automatisch neu
+/// verbunden werden darf.
+public enum DisconnectCause: Sendable, Equatable {
+    /// Selbst getrennt (`disconnect()`).
+    case requested
+    /// Verbindungsaufbau oder Anmeldung gescheitert (Netz, TLS, Server weg).
+    case connectFailed(String)
+    /// Bestehende Verbindung abgebrochen oder vom Server geschlossen.
+    case connectionLost(String?)
+    /// Zu lange nichts vom Server gehört.
+    case pingTimeout
+    /// Serverzertifikat abgelehnt (vom Benutzer oder der Richtlinie).
+    case certificateRejected
+    /// Anmeldung abgelehnt.
+    case rejected(MumbleProto_Reject.RejectType?, reason: String?)
+    /// Vom Server entfernt (gekickt oder gebannt).
+    case removed(reason: String?, banned: Bool)
+
+    /// Neu verbinden ist sinnvoll: Netz- und Serverprobleme ja; eigene
+    /// Trennung, Kick, Bann, falsches Passwort oder abgelehntes Zertifikat
+    /// nein. „Name vergeben“ gilt als vorübergehend, weil nach einem
+    /// Netzwechsel die alte Sitzung noch bis zum Zeitlimit des Servers
+    /// besteht.
+    public var allowsReconnect: Bool {
+        switch self {
+        case .connectFailed, .connectionLost, .pingTimeout:
+            return true
+        case .requested, .certificateRejected, .removed:
+            return false
+        case .rejected(let type, _):
+            switch type {
+            case .usernameInUse, .serverFull, .noNewConnections, .authenticatorFail, .some(.none), nil:
+                return true
+            case .wrongVersion, .invalidUsername, .wrongUserPw, .wrongServerPw, .noCertificate:
+                return false
+            }
+        }
+    }
+
+    /// Ursache aus einem Fehler beim Verbindungsaufbau.
+    public init(connectError error: any Error) {
+        if case TransportError.serverCertificateRejected = error {
+            self = .certificateRejected
+        } else {
+            self = .connectFailed(String(describing: error))
+        }
+    }
 }
 
 /// Fassade für die App: Control-Verbindung, Server-Zustand, Sprachkanal und
@@ -81,6 +136,8 @@ public actor MumbleClient {
     public nonisolated let connectionStates: AsyncStream<ConnectionState>
 
     public private(set) var connectionState: ConnectionState = .idle
+    /// Grund der Trennung, sobald `connectionState` `.disconnected` ist.
+    public private(set) var disconnectCause: DisconnectCause?
 
     /// Vom Server vorgelegte Zertifikatskette (mit Fingerabdrücken), sobald
     /// der TLS-Handshake sie geliefert hat.
@@ -91,6 +148,9 @@ public actor MumbleClient {
     private let statesContinuation: AsyncStream<ConnectionState>.Continuation
     private var tasks: [Task<Void, Never>] = []
     private var pingTask: Task<Void, Never>?
+    private var watchdogTask: Task<Void, Never>?
+    /// Letzte Nachricht vom Server (für `pingTimeout`).
+    private var lastReceived = ContinuousClock.now
     /// Eigene Stummschaltung vor „selbst taub“.
     private var mutedBeforeDeaf = false
 
@@ -123,6 +183,7 @@ public actor MumbleClient {
         do {
             try await control.start()
         } catch {
+            disconnectCause = DisconnectCause(connectError: error)
             setState(.disconnected(reason: String(describing: error)))
             throw error
         }
@@ -136,6 +197,7 @@ public actor MumbleClient {
                                  osVersion: configuration.osVersion)
             )
         } catch {
+            disconnectCause = DisconnectCause(connectError: error)
             setState(.disconnected(reason: String(describing: error)))
             for task in tasks { task.cancel() }
             tasks.removeAll()
@@ -163,12 +225,14 @@ public actor MumbleClient {
     public func disconnect() async {
         transmitter.close()
         pingTask?.cancel()
+        watchdogTask?.cancel()
         for task in tasks { task.cancel() }
         tasks.removeAll()
         await control.close()
         await voice.close()
         await receiver.finish()
         if case .disconnected = connectionState {} else {
+            disconnectCause = .requested
             setState(.disconnected(reason: nil))
         }
         statesContinuation.finish()
@@ -339,9 +403,10 @@ public actor MumbleClient {
                     guard let self else { return }
                     await self.handle(message)
                 }
-                await self?.connectionEnded(reason: nil)
+                await self?.connectionEnded(reason: nil, cause: .connectionLost(nil))
             } catch {
-                await self?.connectionEnded(reason: String(describing: error))
+                let reason = String(describing: error)
+                await self?.connectionEnded(reason: reason, cause: .connectionLost(reason))
             }
         })
 
@@ -392,9 +457,30 @@ public actor MumbleClient {
                 }
             }
         }
+        guard let timeout = configuration.pingTimeout else { return }
+        lastReceived = .now
+        let check = min(timeout / 4, .seconds(1))
+        watchdogTask = Task { [weak self] in
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: check) } catch { return }
+                guard let self, await self.checkPingTimeout(timeout) else { continue }
+                return
+            }
+        }
+    }
+
+    /// Beendet die Verbindung, wenn seit `timeout` nichts vom Server kam.
+    /// Liefert `true`, wenn sie beendet wurde.
+    private func checkPingTimeout(_ timeout: Duration) async -> Bool {
+        guard ContinuousClock.now - lastReceived > timeout else { return false }
+        if case .disconnected = connectionState { return true }
+        connectionEnded(reason: "Zeitüberschreitung: keine Antwort vom Server", cause: .pingTimeout)
+        await control.close()
+        return true
     }
 
     private func handle(_ message: ControlMessage) async {
+        lastReceived = .now
         switch message {
         case .udpTunnel(let bytes):
             await voice.handleTunnel(bytes)
@@ -438,18 +524,21 @@ public actor MumbleClient {
                 await voice.startUDP()
             case .rejected(let type, let reason):
                 let text = reason ?? type.map { "\($0)" } ?? "abgelehnt"
-                connectionEnded(reason: text)
+                connectionEnded(reason: text, cause: .rejected(type, reason: reason))
             case .ownUserRemoved(_, let reason, let banned):
-                connectionEnded(reason: reason ?? (banned ? "gebannt" : "vom Server entfernt"))
+                connectionEnded(reason: reason ?? (banned ? "gebannt" : "vom Server entfernt"),
+                                cause: .removed(reason: reason, banned: banned))
             default:
                 break
             }
         }
     }
 
-    private func connectionEnded(reason: String?) {
+    private func connectionEnded(reason: String?, cause: DisconnectCause) {
         if case .disconnected = connectionState { return }
         pingTask?.cancel()
+        watchdogTask?.cancel()
+        disconnectCause = cause
         setState(.disconnected(reason: reason))
     }
 }
