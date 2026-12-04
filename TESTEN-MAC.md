@@ -1,9 +1,12 @@
-# App auf dem iPhone ausprobieren (Meilenstein 4)
+# App auf dem iPhone ausprobieren (Meilenstein 5)
 
 Die App verwaltet eine Serverliste und Client-Zertifikate, verbindet
 sich, zeigt Kanäle und Benutzer, wechselt Kanäle, spielt Sprache ab,
 sendet (Sprechtaste, Sprachaktivierung, dauernd) und tauscht
-Textnachrichten aus.
+Textnachrichten aus. Seit Meilenstein 5 läuft sie im Hintergrund weiter,
+verbindet nach Abbrüchen und Netzwechseln selbst neu und lässt sich per
+Headset-Taste und Kurzbefehl zum Senden schalten. Hochladen nach
+TestFlight: `TESTFLIGHT.md`.
 
 Du brauchst: Mac mit Xcode 26 oder neuer, ein iPhone mit iOS 17 oder
 neuer, ein USB-Kabel, einen Mumble-Server (1.5 oder älter) und einen
@@ -37,7 +40,10 @@ open Mumble.xcodeproj
 ```
 
 Nach Änderungen an `project.yml` oder nach einem `git pull` mit neuen
-Dateien `xcodegen generate` noch einmal ausführen. (Seit Meilenstein 4
+Dateien `xcodegen generate` noch einmal ausführen. Die Systemsprechtaste
+(Push-to-Talk-Framework) ist aus; eingeschaltet wird sie mit
+`MUMBLE_PUSH_TO_TALK=YES xcodegen generate`, was eine Capability im
+Developer-Portal voraussetzt (`TESTFLIGHT.md`, Abschnitt 7). (Seit Meilenstein 4
 heißen Projekt und Ordner `Mumble` statt `MumbleTest`; das alte
 `MumbleTest.xcodeproj` kann gelöscht werden.)
 
@@ -81,7 +87,7 @@ heißen Projekt und Ordner `Mumble` statt `MumbleTest`; das alte
 6. **Dauer:** 10 Minuten zuhören, auf Aussetzer achten. Zähler „verloren“
    und „spät“ in der Statuszeile notieren.
 7. **Hintergrund:** App in den Hintergrund schicken, Bildschirm sperren:
-   Ton sollte weiterlaufen (gründlich getestet wird das in Meilenstein 5).
+   Ton läuft weiter (ausführlich im Abschnitt zu Meilenstein 5).
 
 ### Senden (Meilenstein 3)
 
@@ -177,6 +183,72 @@ eingegebenen Server als Eintrag.
     Die Willkommensnachricht des Servers steht als erste Nachricht da.
 11. **Link:** In Safari `mumble://name@server:64738` öffnen: Die App
     bietet einen neuen Servereintrag mit diesen Daten an.
+
+### Meilenstein 5: Hintergrund, Wiederverbinden, Tasten
+
+Für alle Punkte das Protokoll offen halten bzw. danach teilen; dort stehen
+„Netz: …“, „Getrennt: …“, „Neuer Versuch in … s“, „Verbinde neu
+(Versuch n)“ und „Wieder verbunden“. Gegenstelle ist wieder der
+Desktop-Client.
+
+1. **30 Minuten gesperrt:** Verbinden, Bildschirm sperren, iPhone liegen
+   lassen. Am Desktop alle paar Minuten sprechen: Ton kommt die ganze Zeit.
+   Danach entsperren: weiterhin „Verbunden“, keine Lücke im Protokoll.
+   Akkuverbrauch in *Einstellungen > Batterie* notieren.
+2. **WLAN → Mobilfunk:** Verbunden im WLAN, Bildschirm gesperrt, dann das
+   WLAN verlassen oder am Router abschalten (das WLAN-Symbol im
+   Kontrollzentrum trennt nur, das genügt auch). Erwartung: „Netz:
+   Mobilfunk“, „Netzwechsel, verbinde neu“ und nach wenigen Sekunden
+   „Wieder verbunden“; im Desktop-Client verschwindet der Benutzer kurz und
+   kommt in denselben Kanal zurück. Ein vorher in der App gesetztes
+   „Stumm“ oder „Taub“ bleibt erhalten.
+3. **Mobilfunk → WLAN:** Zurück ins WLAN: Die App wechselt von selbst auf
+   WLAN (neu verbinden, um kein Datenvolumen zu verbrauchen).
+4. **Kein Netz:** Flugmodus an: „Warte auf Netz …“, keine Versuche.
+   Flugmodus aus: sofort ein Versuch, dann verbunden.
+5. **Server neu starten:** Den Mumble-Server beenden. Die Statuszeile
+   zeigt „Verbindung verloren“, Versuch 1, 2, 3 … mit wachsender Wartezeit
+   (etwa 1, 2, 4, 8 s bis höchstens 60 s), „Jetzt“ verkürzt sie. Server
+   wieder starten: Die App ist spätestens nach der Wartezeit zurück.
+   „Trennen“ beendet das Warten.
+6. **Kein Wiederverbinden:** Vom Desktop aus (als Admin) die App kicken:
+   Sie geht zurück zur Serverliste und zeigt den Grund. Ebenso bei falschem
+   Passwort. Ein Tippfehler in der Adresse meldet sofort einen Fehler statt
+   endlos zu probieren.
+7. **Anruf:** Während der Verbindung anrufen lassen, annehmen, nach einer
+   Minute auflegen. Danach geht Hören und Senden wieder („Audio nach
+   Unterbrechung fortgesetzt“, ggf. „Wieder verbunden“). Bleibt „Audio
+   angehalten“ stehen, App öffnen oder „Fortsetzen“ tippen und melden, ob
+   das nötig war. Dasselbe mit Siri und mit einer Sprachnachricht in
+   einer anderen App.
+8. **Andere Audio-App:** Musik-App starten und wieder stoppen: Die App
+   übernimmt danach wieder (oder spätestens beim Öffnen).
+9. **Headset-Taste:** Einstellungen > „Headset-Taste schaltet Senden“
+   ein, Sendemodus „PTT“. Mit AirPods (Stiel drücken) oder
+   Kabel-Kopfhörern mit Fernbedienung einmal drücken: Senden ein (roter
+   Knopf, Desktop hört); nochmal: aus. Auch bei gesperrtem Bildschirm.
+   Auf dem Sperrbildschirm erscheint eine Wiedergabe-Kachel mit dem
+   Kanalnamen, ihr Play/Pause-Knopf schaltet ebenfalls. Bitte melden,
+   welche Headsets gehen und welche nicht. Lautstärketasten sind bewusst
+   nicht belegt.
+10. **Höchstdauer:** Einstellungen > Höchstdauer 30 s, per Headset-Taste
+    senden und warten: Nach 30 s endet Senden von selbst („Senden nach
+    Zeitgrenze beendet“).
+11. **Kurzbefehl:** In der Kurzbefehle-App erscheint unter „Mumble“ die
+    Aktion „Sprechen ein/aus“ (und „Senden beenden“). Testen: per Siri
+    („Sprechen mit Mumble“), als Aktionstaste (*Einstellungen > Aktionstaste
+    > Kurzbefehl > Sprechen ein/aus*) und bei gesperrtem Bildschirm. Ohne
+    Verbindung antwortet er „Nicht verbunden“.
+12. **Systemsprechtaste (nur mit Schalter):** Mit
+    `MUMBLE_PUSH_TO_TALK=YES` erzeugt und Capability im Portal: Nach dem
+    Verbinden zeigt der Sperrbildschirm bzw. die Dynamic Island einen
+    Sprechknopf; Halten sendet. Im Protokoll steht „Systemsprechtaste:
+    Kanal beigetreten“; bei „Beitritt fehlgeschlagen“ die Meldung schicken.
+    Prüfen, ob Hören dabei unverändert weiterläuft.
+13. **Release-Build:** *Product > Scheme > Edit Scheme > Run > Build
+    Configuration: Release*, starten: Läuft flüssig, App-Icon ist der
+    Funkmast. Danach wieder auf Debug stellen. Der Upload nach TestFlight
+    steht in `TESTFLIGHT.md`.
 
 ## 6. Fehler und Protokolle zurückmelden
 
