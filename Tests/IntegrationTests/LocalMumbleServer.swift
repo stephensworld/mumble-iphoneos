@@ -91,6 +91,8 @@ final class LocalMumbleServer: @unchecked Sendable {
             guard process.isRunning else { break }
             try await Task.sleep(for: .milliseconds(100))
         }
+        let log = (try? String(contentsOf: directory.appendingPathComponent("server.log"), encoding: .utf8)) ?? ""
+        Issue.record("mumble-server auf Port \(port) nicht bereit (läuft: \(process.isRunning)):\n\(log.suffix(2000))")
         throw CancellationError()
     }
 
