@@ -20,6 +20,8 @@ struct SettingsView: View {
     @AppStorage(AppSettings.Key.preferSpeaker) private var preferSpeaker = AppSettings.Default.preferSpeaker
     @AppStorage(AppSettings.Key.playbackVolume) private var playbackVolume = AppSettings.Default.playbackVolume
     @AppStorage(AppSettings.Key.notificationSounds) private var notificationSounds = AppSettings.Default.notificationSounds
+    @AppStorage(AppSettings.Key.headsetButtonPushToTalk) private var headsetButton = AppSettings.Default.headsetButtonPushToTalk
+    @AppStorage(AppSettings.Key.transmitTimeLimitSeconds) private var transmitTimeLimit = AppSettings.Default.transmitTimeLimitSeconds
 
     var body: some View {
         NavigationStack {
@@ -80,6 +82,23 @@ struct SettingsView: View {
                 }
 
                 Section {
+                    Toggle("Headset-Taste schaltet Senden", isOn: $headsetButton)
+                    Picker("Höchstdauer", selection: $transmitTimeLimit) {
+                        ForEach(AppSettings.transmitTimeLimits, id: \.self) { seconds in
+                            Text(Self.describeLimit(seconds)).tag(seconds)
+                        }
+                    }
+                    if SystemPushToTalk.isAvailable {
+                        Label("Systemsprechtaste auf dem Sperrbildschirm aktiv", systemImage: "lock.iphone")
+                            .font(.footnote)
+                    }
+                } header: {
+                    Text("Sprechtaste außerhalb der App")
+                } footer: {
+                    Text("Im Modus Sprechtaste: Die Taste am Bluetooth-Headset oder an der Kopfhörer-Fernbedienung schaltet Senden ein und wieder aus, auch bei gesperrtem Bildschirm. Ebenso der Kurzbefehl „Sprechen ein/aus“ (Siri, Kurzbefehle-App, Aktionstaste). Nach der Höchstdauer endet Senden von selbst.")
+                }
+
+                Section {
                     Toggle("Hinweistöne", isOn: $notificationSounds)
                 } footer: {
                     Text("Kurzer Ton bei Textnachrichten und wenn jemand deinen Kanal betritt oder verlässt.")
@@ -113,6 +132,16 @@ struct SettingsView: View {
             .onChange(of: vadThreshold) { model.settingsChanged() }
             .onChange(of: vadHoldMilliseconds) { model.settingsChanged() }
             .onChange(of: playbackVolume) { model.settingsChanged() }
+            .onChange(of: headsetButton) { model.settingsChanged() }
+            .onChange(of: transmitTimeLimit) { model.settingsChanged() }
+        }
+    }
+
+    private static func describeLimit(_ seconds: Int) -> String {
+        switch seconds {
+        case 0: "keine"
+        case ..<60: "\(seconds) s"
+        default: "\(seconds / 60) min"
         }
     }
 }

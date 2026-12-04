@@ -19,6 +19,8 @@ enum AppSettings {
         static let playbackVolume = "playbackVolume"
         static let notificationSounds = "notificationSounds"
         static let defaultCertificate = "defaultCertificate"
+        static let headsetButtonPushToTalk = "headsetButtonPushToTalk"
+        static let transmitTimeLimitSeconds = "transmitTimeLimitSeconds"
     }
 
     enum Default {
@@ -33,10 +35,14 @@ enum AppSettings {
         static let playbackVolume = 1.0
         static let notificationSounds = false
         static let defaultCertificate = ""
+        static let headsetButtonPushToTalk = false
+        static let transmitTimeLimitSeconds = 120
     }
 
     static let bitrates = [16, 24, 32, 40, 48, 64, 96]
     static let packetLengths = [10, 20, 40, 60]
+    /// Höchstdauer für Senden per Headset-Taste oder Kurzbefehl (0: aus).
+    static let transmitTimeLimits = [0, 30, 60, 120, 300, 600]
 
     private static var defaults: UserDefaults { .standard }
 
@@ -78,5 +84,16 @@ enum AppSettings {
     static var defaultCertificateHash: String? {
         let hash = value(Key.defaultCertificate, Default.defaultCertificate)
         return hash.isEmpty ? nil : hash
+    }
+
+    /// Headset- bzw. Fernbedienungstaste schaltet Senden um.
+    static var headsetButtonPushToTalk: Bool {
+        value(Key.headsetButtonPushToTalk, Default.headsetButtonPushToTalk)
+    }
+
+    /// Höchstdauer für umschaltende Sprechtasten; `nil` ohne Grenze.
+    static var transmitTimeLimit: Duration? {
+        let seconds = value(Key.transmitTimeLimitSeconds, Default.transmitTimeLimitSeconds)
+        return seconds > 0 ? .seconds(seconds) : nil
     }
 }

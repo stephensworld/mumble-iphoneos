@@ -7,12 +7,18 @@ import SwiftUI
 
 @main
 struct MumbleApp: App {
-    @State private var model = AppModel()
+    @State private var model = AppModel.shared
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some Scene {
         WindowGroup {
             RootView()
                 .environment(model)
+                .task { model.appLaunched() }
+                .onChange(of: scenePhase) { _, phase in
+                    // „Inaktiv“ (Kontrollzentrum, App-Umschalter) zählt nicht.
+                    if phase != .inactive { model.scenePhaseChanged(isActive: phase == .active) }
+                }
                 .onOpenURL { url in
                     do {
                         model.incomingLink = try MumbleURL(validating: url.absoluteString)

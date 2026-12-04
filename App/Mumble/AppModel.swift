@@ -58,26 +58,75 @@ final class AppModel {
     }
     private let maximumMessages = 500
 
-    /// Verbindung läuft oder wird aufgebaut.
-    var isSessionActive: Bool {
-        switch connectionState {
-        case .connecting, .synchronizing, .connected: true
-        case .idle, .disconnected: false
-        }
-    }
+    /// Sitzung aktiv: verbunden, im Aufbau oder beim Wiederverbinden.
+    var isSessionActive: Bool { supervisor.isActive }
 
     var lastDisconnectReason: String? {
         if case .disconnected(let reason) = connectionState { return reason }
         return nil
     }
 
+    /// Wiederverbinden läuft (für die Statuszeile).
+    private(set) var reconnectStatus: ReconnectStatus?
+    /// Audio nach einer Unterbrechung nicht von selbst fortgesetzt.
+    private(set) var isAudioSuspended = false
+    /// Aktueller Netzweg (für die Statuszeile).
+    private(set) var networkPath: NetworkPathSnapshot?
+
+    struct ReconnectStatus: Equatable {
+        /// Laufende Nummer des Versuchs (ab 1).
+        let attempt: Int
+        /// Zeitpunkt des nächsten Versuchs; `nil` während des Aufbaus oder
+        /// beim Warten auf Netz.
+        let retryDate: Date?
+        let isWaitingForNetwork: Bool
+        let reason: String?
+    }
+
     // MARK: Verbindung
 
+    static let reconnectPolicy = ReconnectPolicy(initialDelay: .seconds(1), multiplier: 2, maximumDelay: .seconds(60),
+                                                 jitter: 0.2, maximumAttempts: nil,
+                                                 stableConnection: .seconds(30), connectTimeout: .seconds(20))
+
+    /// Gemeinsames Modell für App, Kurzbefehle und Systemtasten.
+    static let shared = AppModel()
+
+    private var supervisor = ReconnectSupervisor(policy: AppModel.reconnectPolicy)
     private var client: MumbleClient?
     private var output: VoiceAudioEngine?
+    /// Aufgaben der aktuellen Verbindung (enden mit jedem Neuaufbau).
     private var tasks: [Task<Void, Never>] = []
+    /// Aufgaben der ganzen Sitzung (Audio-Ereignisse, Netzweg).
+    private var sessionTasks: [Task<Void, Never>] = []
+    /// Start der Audio-Engine; Quellenwechsel warten darauf.
+    private var audioStart: Task<Void, Never>?
+    private var retryTask: Task<Void, Never>?
+    private var connectTimeoutTask: Task<Void, Never>?
+    private var pathMonitor: NetworkPathMonitor?
+    /// Netzweg beim Aufbau der aktuellen Verbindung.
+    private var connectionPath: NetworkPathSnapshot?
     private var trustContinuation: CheckedContinuation<Bool, Never>?
     let trustStore = UserDefaultsCertificateStore()
+    /// Die Aufnahme liefert hierhin; zeigt auf den jeweils aktuellen Client.
+    private let microphone = MicrophoneTarget()
+
+    /// Daten des verbundenen Eintrags für einen Neuaufbau.
+    private var sessionFavorite: ServerFavorite?
+    private var sessionPassword: String?
+    private var sessionIdentity: StoredIdentity?
+    /// Kanal und Stumm/Taub vor dem Verbindungsverlust, nach dem
+    /// Wiederverbinden wiederhergestellt.
+    private var restoreState: (channelID: UInt32, muted: Bool, deafened: Bool)?
+
+    /// Einmal beim Start der App: Headset-Taste verdrahten,
+    /// Systemsprechtaste vorbereiten.
+    func appLaunched() {
+        hardwareButtons.onPress = { [weak self] in
+            _ = self?.togglePushToTalk(source: .headset)
+        }
+        systemPushToTalk.start()
+    }
 
     /// Verbindet mit einem Eintrag der Serverliste.
     func connect(to favorite: ServerFavorite, password: String?) {
@@ -88,28 +137,192 @@ final class AppModel {
             return
         }
         // Reste einer vom Server beendeten Verbindung abräumen.
-        releaseClient()
+        closeConnection()
         server = ServerState()
         voiceStatus = nil
         certificateFingerprint = nil
         audioError = nil
         messages = []
         unreadCount = 0
+        restoreState = nil
+        isAudioSuspended = false
         serverName = favorite.displayName
-        connectionState = .connecting
+        sessionFavorite = favorite
+        sessionPassword = (password?.isEmpty ?? true) ? nil : password
+        sessionIdentity = resolveIdentity(hash: favorite.certificateHash ?? AppSettings.defaultCertificateHash)
+        clientCertificateName = sessionIdentity?.info.displayName
         log.add("Verbinde mit \(favorite.address) als \(favorite.username)")
+        startSessionServices()
+        perform(supervisor.handle(.start))
+    }
 
-        let identity = resolveIdentity(hash: favorite.certificateHash ?? AppSettings.defaultCertificateHash)
-        clientCertificateName = identity?.info.displayName
+    /// Trennt und beendet die Sitzung (kein Wiederverbinden).
+    func disconnect() {
+        log.add("Trenne")
+        perform(supervisor.handle(.stop))
+    }
+
+    /// Wartezeit abkürzen und sofort neu verbinden.
+    func reconnectNow() {
+        guard case .waitingToRetry = supervisor.phase else { return }
+        log.add("Neuer Versuch auf Wunsch")
+        perform(supervisor.handle(.retryTimerFired))
+    }
+
+    // MARK: Sitzung: Zustandsautomat ausführen
+
+    private func perform(_ actions: [ReconnectSupervisor.Action]) {
+        for action in actions {
+            switch action {
+            case .connect(let attempt):
+                openConnection(attempt: attempt)
+            case .closeConnection:
+                closeConnection()
+            case .scheduleRetry(let delay):
+                retryTask?.cancel()
+                log.add(String(format: "Neuer Versuch in %.1f s", Double(delay.components.seconds)
+                               + Double(delay.components.attoseconds) / 1e18))
+                retryTask = Task {
+                    do { try await Task.sleep(for: delay) } catch { return }
+                    self.retryTask = nil
+                    self.perform(self.supervisor.handle(.retryTimerFired))
+                }
+            case .cancelRetry:
+                retryTask?.cancel()
+                retryTask = nil
+            case .scheduleConnectTimeout(let timeout):
+                connectTimeoutTask?.cancel()
+                connectTimeoutTask = Task {
+                    do { try await Task.sleep(for: timeout) } catch { return }
+                    // Wartet die Rückfrage zum Zertifikat, zählt die Zeit nicht.
+                    while self.trustRequest != nil {
+                        do { try await Task.sleep(for: .seconds(1)) } catch { return }
+                    }
+                    self.connectTimeoutTask = nil
+                    self.log.add("Zeitüberschreitung beim Verbinden")
+                    self.perform(self.supervisor.handle(.connectTimedOut))
+                }
+            case .cancelConnectTimeout:
+                connectTimeoutTask?.cancel()
+                connectTimeoutTask = nil
+            case .finish(let cause):
+                endSession(cause)
+            }
+        }
+        updateReconnectStatus()
+    }
+
+    private func updateReconnectStatus() {
+        let reason = supervisor.lastCause.map(Self.describe)
+        switch supervisor.phase {
+        case .waitingToRetry(let attempt, let delay):
+            let seconds = Double(delay.components.seconds) + Double(delay.components.attoseconds) / 1e18
+            reconnectStatus = ReconnectStatus(attempt: attempt, retryDate: Date(timeIntervalSinceNow: seconds),
+                                              isWaitingForNetwork: false, reason: reason)
+        case .waitingForNetwork(let attempt):
+            reconnectStatus = ReconnectStatus(attempt: attempt, retryDate: nil, isWaitingForNetwork: true, reason: reason)
+        case .connecting(let attempt) where attempt > 0:
+            reconnectStatus = ReconnectStatus(attempt: attempt, retryDate: nil, isWaitingForNetwork: false, reason: reason)
+        default:
+            reconnectStatus = nil
+        }
+    }
+
+    /// Netzbeobachtung und Audio-Ereignisse für die ganze Sitzung.
+    private func startSessionServices() {
+        guard pathMonitor == nil else { return }
+        let monitor = NetworkPathMonitor()
+        pathMonitor = monitor
+        sessionTasks.append(Task {
+            for await path in monitor.updates {
+                self.networkPathChanged(path)
+            }
+        })
+        let output = VoiceAudioEngine(options: AppSettings.audioOptions)
+        self.output = output
+        sessionTasks.append(Task {
+            for await event in output.events {
+                self.logAudioEvent(event)
+            }
+        })
+        let microphone = self.microphone
+        let start = Task {
+            do {
+                await output.setVolume(AppSettings.playbackVolume)
+                // Zunächst ohne Quelle; replacePlayback hängt die Wiedergabe
+                // an den jeweiligen Client.
+                try await output.start(playing: AsyncStream<DecodedVoiceFrame> { $0.finish() })
+                self.log.add("Audioausgabe gestartet")
+            } catch {
+                self.audioError = error.localizedDescription
+                self.log.add("Audioausgabe fehlgeschlagen: \(error.localizedDescription)")
+            }
+        }
+        audioStart = start
+        sessionTasks.append(Task {
+            await start.value
+            await self.startMicrophone(engine: output, microphone: microphone)
+        })
+        hardwareButtons.update(enabled: AppSettings.headsetButtonPushToTalk, title: serverName ?? "Mumble",
+                               subtitle: nil)
+        systemPushToTalk.sessionStarted(name: serverName ?? "Mumble")
+    }
+
+    /// Beendet die Sitzung: Client, Netzbeobachtung, Audio.
+    private func endSession(_ cause: DisconnectCause) {
+        closeConnection()
+        for task in sessionTasks { task.cancel() }
+        sessionTasks.removeAll()
+        pathMonitor?.cancel()
+        pathMonitor = nil
+        networkPath = nil
+        connectionPath = nil
+        retryTask?.cancel()
+        retryTask = nil
+        connectTimeoutTask?.cancel()
+        connectTimeoutTask = nil
+        restoreState = nil
+        isAudioSuspended = false
+        hardwareButtons.update(enabled: false, title: "", subtitle: nil)
+        systemPushToTalk.sessionEnded()
+        audioStart = nil
+        if let output {
+            self.output = nil
+            Task { await output.stop() }
+        }
+        if cause == .requested {
+            connectionState = .disconnected(reason: nil)
+        } else {
+            let reason = Self.describe(cause)
+            log.add("Sitzung beendet: \(reason)")
+            if case .disconnected(let existing) = connectionState, existing != nil {
+                // Text des Clients behalten (etwa die Ablehnung des Servers).
+            } else {
+                connectionState = .disconnected(reason: reason)
+            }
+        }
+    }
+
+    /// Legt einen neuen Client an und verbindet. Die Audio-Engine läuft
+    /// weiter; Wiedergabe und Aufnahme wechseln auf den neuen Client.
+    private func openConnection(attempt: Int) {
+        closeConnection()
+        guard let favorite = sessionFavorite else { return }
+        connectionPath = networkPath
+        connectionState = .connecting
+        if attempt > 0 { log.add("Verbinde neu (Versuch \(attempt))") }
 
         var configuration = ClientConfiguration(
             username: favorite.username,
-            password: (password?.isEmpty ?? true) ? nil : password,
+            password: sessionPassword,
             tokens: favorite.accessTokens,
             release: "Mumble für iOS (MumbleKit-Swift)",
             osVersion: ProcessInfo.processInfo.operatingSystemVersionString
         )
         configuration.pingInterval = .seconds(5)
+        // Tote Verbindung nach einem Netzwechsel früh erkennen (der Server
+        // selbst wartet 30 s).
+        configuration.pingTimeout = .seconds(20)
 
         // Wie Desktop-Mumble: vom System bestätigte Zertifikate sofort,
         // sonst einmal nachfragen und die Entscheidung pro Host:Port merken.
@@ -117,34 +330,49 @@ final class AppModel {
             await self?.requestTrust(for: chain, previousFingerprint: previous) ?? false
         }
         let client = MumbleClient.network(host: favorite.host, port: favorite.port, configuration: configuration,
-                                          identity: identity?.identity, trustPolicy: trust)
+                                          identity: sessionIdentity?.identity, trustPolicy: trust)
         self.client = client
         client.transmitSettings = AppSettings.transmitSettings
-        let output = VoiceAudioEngine(options: AppSettings.audioOptions)
-        self.output = output
-        isPushToTalkPressed = false
+        microphone.client = client
+        latch.releaseAll()
+        applyLatch()
         isTransmitting = false
-        microphoneAvailable = false
+        if let output {
+            // Erst nach dem Start der Engine, sonst überschriebe start()
+            // die neue Quelle.
+            let started = audioStart
+            Task {
+                await started?.value
+                await output.replacePlayback(with: client.voiceFrames)
+            }
+        }
 
         tasks.append(Task {
             for await state in client.connectionStates {
-                self.connectionStateChanged(state)
+                if case .disconnected = state {
+                    let cause = await client.disconnectCause ?? .connectionLost(nil)
+                    self.connectionEnded(client, state: state, cause: cause)
+                } else {
+                    self.connectionStateChanged(client, state: state)
+                }
             }
         })
         tasks.append(Task {
             for await snapshot in await client.session.snapshots() {
+                guard self.client === client else { return }
                 self.server = snapshot
             }
         })
         tasks.append(Task {
             for await event in await client.session.events() {
+                guard self.client === client else { return }
                 self.handle(event)
             }
         })
         tasks.append(Task {
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(1))
-                guard !Task.isCancelled else { return }
+                guard !Task.isCancelled, self.client === client else { return }
                 let status = await client.voiceStatus()
                 if status.path != self.voiceStatus?.path {
                     self.log.add("Sprachweg: \(Self.describe(status.path))")
@@ -153,29 +381,17 @@ final class AppModel {
             }
         })
         tasks.append(Task {
-            do {
-                await output.setVolume(AppSettings.playbackVolume)
-                try await output.start(playing: client.voiceFrames)
-                self.log.add("Audioausgabe gestartet")
-            } catch {
-                self.audioError = error.localizedDescription
-                self.log.add("Audioausgabe fehlgeschlagen: \(error.localizedDescription)")
-            }
-            await self.startMicrophone(client: client, engine: output)
-        })
-        tasks.append(Task {
-            for await event in output.events {
-                self.logAudioEvent(event)
-            }
-        })
-        tasks.append(Task {
             // Pegel und Sendezustand etwa 20-mal pro Sekunde. (Die Ströme des
             // Transmitters liest der Client selbst.)
             while !Task.isCancelled {
                 try? await Task.sleep(for: .milliseconds(50))
+                guard !Task.isCancelled else { return }
                 self.inputLevel = client.transmitter.level
                 let active = client.transmitter.isTransmitting
-                if active != self.isTransmitting { self.isTransmitting = active }
+                if active != self.isTransmitting {
+                    self.isTransmitting = active
+                    self.systemPushToTalk.transmittingChanged(active)
+                }
                 let effective = client.effectiveTransmitSettings
                 if effective.bitrate != self.effectiveBitrate { self.effectiveBitrate = effective.bitrate }
                 let packetMs = effective.framesPerPacket * 10
@@ -210,26 +426,93 @@ final class AppModel {
 
     // MARK: Einstellungen
 
-    /// Nach einer Änderung in den Einstellungen: Sendewerte und Lautstärke
-    /// auf die laufende Verbindung anwenden. Audiooptionen wirken beim
-    /// nächsten Verbinden.
+    /// Nach einer Änderung in den Einstellungen: Sendewerte, Lautstärke,
+    /// Headset-Taste und Zeitgrenze auf die laufende Sitzung anwenden.
+    /// Audiooptionen wirken beim nächsten Verbinden.
     func settingsChanged() {
         let settings = AppSettings.transmitSettings
-        if settings.mode != .pushToTalk { isPushToTalkPressed = false }
+        if settings.mode != .pushToTalk, latch.releaseAll() { applyLatch() }
+        latch.timeLimit = AppSettings.transmitTimeLimit
+        scheduleLatchExpiry()
         client?.transmitSettings = settings
         if let output {
             let volume = AppSettings.playbackVolume
             Task { await output.setVolume(volume) }
         }
+        if isSessionActive {
+            hardwareButtons.update(enabled: AppSettings.headsetButtonPushToTalk, title: currentChannelTitle,
+                                   subtitle: serverName)
+        }
     }
 
     // MARK: Senden
 
+    /// Sprechtaste aus allen Quellen (Bildschirm, Headset, Kurzbefehl,
+    /// Systemknopf).
+    private var latch = PushToTalkLatch(timeLimit: AppSettings.transmitTimeLimit)
+    private var latchExpiryTask: Task<Void, Never>?
+    let hardwareButtons = HardwareButtonPushToTalk()
+    let systemPushToTalk = SystemPushToTalk()
+
     /// Sprechtaste gedrückt halten (`true`) oder loslassen.
-    func setPushToTalk(_ pressed: Bool) {
-        guard pressed != isPushToTalkPressed else { return }
-        isPushToTalkPressed = pressed
-        client?.setTransmitting(pressed)
+    func setPushToTalk(_ pressed: Bool, source: PushToTalkLatch.Source = .screen) {
+        if pressed {
+            guard canTransmitWithButton(source: source) else { return }
+            latch.press(source)
+        } else {
+            latch.release(source)
+        }
+        applyLatch()
+    }
+
+    /// Senden ein- oder ausschalten (Headset-Taste, Kurzbefehl). Liefert
+    /// eine kurze Rückmeldung für Kurzbefehl und Protokoll.
+    @discardableResult
+    func togglePushToTalk(source: PushToTalkLatch.Source) -> String {
+        guard connectionState == .connected else { return "Nicht verbunden" }
+        guard AppSettings.transmitMode == .pushToTalk else {
+            return "Sendemodus ist nicht „Sprechtaste“"
+        }
+        if !latch.isActive {
+            guard canTransmitWithButton(source: source) else {
+                return microphoneAvailable ? "Stumm geschaltet" : "Mikrofon nicht verfügbar"
+            }
+        }
+        latch.toggle(source)
+        applyLatch()
+        let text = latch.isActive ? "Senden ein" : "Senden aus"
+        log.add("\(text) (\(Self.describe(source)))")
+        return text
+    }
+
+    /// Beendet jede Übertragung über die Sprechtaste.
+    func stopPushToTalk() {
+        if latch.releaseAll() { applyLatch() }
+    }
+
+    private func canTransmitWithButton(source: PushToTalkLatch.Source) -> Bool {
+        connectionState == .connected && microphoneAvailable && !isSelfMuted
+            && AppSettings.transmitMode == .pushToTalk
+    }
+
+    private func applyLatch() {
+        let active = latch.isActive
+        if active != isPushToTalkPressed { isPushToTalkPressed = active }
+        client?.setTransmitting(active)
+        scheduleLatchExpiry()
+    }
+
+    /// Zeitgrenze für umschaltende Quellen überwachen.
+    private func scheduleLatchExpiry() {
+        latchExpiryTask?.cancel()
+        latchExpiryTask = nil
+        guard let deadline = latch.deadline else { return }
+        latchExpiryTask = Task {
+            do { try await Task.sleep(until: deadline, clock: .continuous) } catch { return }
+            guard self.latch.expire() else { return }
+            self.log.add("Senden nach Zeitgrenze beendet")
+            self.applyLatch()
+        }
     }
 
     func toggleSelfMute() {
@@ -248,7 +531,7 @@ final class AppModel {
         }
     }
 
-    private func startMicrophone(client: MumbleClient, engine: VoiceAudioEngine) async {
+    private func startMicrophone(engine: VoiceAudioEngine, microphone: MicrophoneTarget) async {
         guard await VoiceAudioEngine.requestRecordPermission() else {
             log.add("Keine Mikrofon-Berechtigung: nur Empfang (Einstellungen > Datenschutz > Mikrofon)")
             audioError = "Keine Mikrofon-Berechtigung"
@@ -256,9 +539,9 @@ final class AppModel {
         }
         do {
             try await engine.startCapture({ samples in
-                client.processMicrophone(samples)
+                microphone.process(samples)
             }, stopped: {
-                client.endTransmission()
+                microphone.endTransmission()
             })
             microphoneAvailable = true
             let options = AppSettings.audioOptions
@@ -274,12 +557,15 @@ final class AppModel {
         switch event {
         case .interruptionBegan:
             log.add("Audio unterbrochen")
-            setPushToTalk(false)
+            stopPushToTalk()
         case .interruptionEnded(let resumed):
-            log.add(resumed ? "Audio nach Unterbrechung fortgesetzt" : "Unterbrechung beendet, Audio angehalten")
+            isAudioSuspended = !resumed
+            log.add(resumed ? "Audio nach Unterbrechung fortgesetzt"
+                    : "Unterbrechung beendet, Audio angehalten (wird im Vordergrund fortgesetzt)")
         case .routeChanged(let reason, let output):
             log.add("Audioweg: \(reason) → \(output)")
         case .rebuilt:
+            isAudioSuspended = false
             log.add("Audio-Engine neu aufgebaut")
         case .captureFormat(let rate, let channels):
             log.add("Mikrofon: \(Int(rate)) Hz, \(channels) Kanal/Kanäle")
@@ -289,10 +575,57 @@ final class AppModel {
         }
     }
 
-    func disconnect() {
-        log.add("Trenne")
-        releaseClient()
-        connectionState = .disconnected(reason: nil)
+    /// Audio nach einer Unterbrechung ohne automatische Fortsetzung
+    /// wieder starten (Knopf oder Rückkehr in den Vordergrund).
+    func resumeAudio() {
+        guard let output else { return }
+        Task {
+            do {
+                try await output.restart()
+                self.isAudioSuspended = false
+                self.audioError = nil
+                self.log.add("Audio fortgesetzt")
+            } catch {
+                self.audioError = error.localizedDescription
+                self.log.add("Audio nicht fortsetzbar: \(error.localizedDescription)")
+            }
+        }
+    }
+
+    // MARK: Vordergrund und Hintergrund
+
+    /// Die App kommt in den Vordergrund oder geht in den Hintergrund.
+    func scenePhaseChanged(isActive: Bool) {
+        guard isSessionActive else { return }
+        log.add(isActive ? "Vordergrund" : "Hintergrund")
+        guard isActive, let output else { return }
+        let started = audioStart
+        Task {
+            // Steht die Engine (Unterbrechung ohne Fortsetzung), jetzt
+            // wieder starten; im Vordergrund darf die App das immer.
+            await started?.value
+            let running = await output.isRunning
+            if self.isAudioSuspended || !running {
+                self.resumeAudio()
+            }
+        }
+        // Wartet ein Versuch, nicht bis zum Ablauf warten.
+        reconnectNow()
+    }
+
+    // MARK: Netzweg
+
+    private func networkPathChanged(_ path: NetworkPathSnapshot) {
+        let previous = networkPath
+        networkPath = path
+        if previous?.summary != path.summary { log.add("Netz: \(path.summary)") }
+        let reference = connectionPath ?? previous
+        let requiresReconnect = reference.map { path.requiresReconnect(from: $0) } ?? false
+        if requiresReconnect, supervisor.phase == .connected {
+            log.add("Netzwechsel, verbinde neu")
+            rememberRestoreState()
+        }
+        perform(supervisor.handle(.network(available: path.isSatisfied, requiresReconnect: requiresReconnect)))
     }
 
     // MARK: Chat und Aktionen
@@ -383,55 +716,104 @@ final class AppModel {
         continuation?.resume(returning: trusted)
     }
 
-    /// Beendet alle Aufgaben der Verbindung und gibt Client und Audioausgabe frei.
-    private func releaseClient() {
+    /// Beendet die Aufgaben der aktuellen Verbindung und trennt den Client.
+    /// Audio-Engine und Netzbeobachtung laufen weiter.
+    private func closeConnection() {
         answerTrust(false)
         let client = self.client
-        let output = self.output
         for task in tasks { task.cancel() }
         tasks.removeAll()
         self.client = nil
-        self.output = nil
+        microphone.client = nil
+        if latch.releaseAll() { latchExpiryTask?.cancel() }
         isPushToTalkPressed = false
         isTransmitting = false
-        microphoneAvailable = false
         inputLevel = -96
         effectiveBitrate = nil
         effectivePacketMilliseconds = nil
         bandwidthLimit = nil
-        guard client != nil || output != nil else { return }
+        guard let client else { return }
         Task {
-            client?.setTransmitting(false)
-            client?.endTransmission()
-            await client?.disconnect()
-            await output?.stop()
+            client.setTransmitting(false)
+            client.endTransmission()
+            await client.disconnect()
         }
     }
 
     // MARK: Intern
 
-    private func connectionStateChanged(_ state: ConnectionState) {
+    private func connectionStateChanged(_ client: MumbleClient, state: ConnectionState) {
+        guard self.client === client else { return }
         switch state {
         case .synchronizing:
-            certificateFingerprint = client?.serverCertificate?.sha256Fingerprint
-            if let chain = client?.serverCertificate {
+            certificateFingerprint = client.serverCertificate?.sha256Fingerprint
+            if let chain = client.serverCertificate {
                 log.add("Serverzertifikat \(chain.isTrustedBySystem ? "vom System bestätigt" : "vertraut"): \(chain.sha256Fingerprint ?? "?")")
             }
         case .connected:
-            log.add("Verbunden, Server \(server.serverVersion?.description ?? "?")")
-            if let welcome = server.configuration.welcomeText, !welcome.isEmpty {
+            let reconnected = supervisor.hasConnected
+            perform(supervisor.handle(.connected))
+            log.add((reconnected ? "Wieder verbunden" : "Verbunden") + ", Server \(server.serverVersion?.description ?? "?")")
+            if reconnected {
+                append(notice("Verbindung wiederhergestellt"))
+                restoreAfterReconnect(client)
+            } else if let welcome = server.configuration.welcomeText, !welcome.isEmpty {
                 append(ChatMessage(senderSession: nil, senderName: serverName ?? "Server",
                                    text: TextMessageFormatter.plainText(fromHTML: welcome), html: welcome,
                                    kind: .server, isOwn: false))
             }
-        case .disconnected(let reason):
-            log.add("Getrennt\(reason.map { ": \($0)" } ?? "")")
-            // Status-Abfrage, Empfang und Audioausgabe beenden.
-            releaseClient()
+            hardwareButtons.update(enabled: AppSettings.headsetButtonPushToTalk, title: currentChannelTitle,
+                                   subtitle: serverName)
         default:
             break
         }
         connectionState = state
+    }
+
+    /// Verbindung beendet (Fehler, Server, Zeitlimit). Der Zustandsautomat
+    /// entscheidet über einen neuen Versuch.
+    private func connectionEnded(_ client: MumbleClient, state: ConnectionState, cause: DisconnectCause) {
+        guard self.client === client else { return }
+        log.add("Getrennt: \(Self.describe(cause))")
+        if supervisor.phase == .connected { rememberRestoreState() }
+        connectionState = state
+        closeConnection()
+        perform(supervisor.handle(.disconnected(cause)))
+    }
+
+    /// Kanal und Stumm/Taub merken, um sie nach dem Wiederverbinden
+    /// herzustellen.
+    private func rememberRestoreState() {
+        guard let own = server.ownUser else { return }
+        restoreState = (own.channelID, own.isSelfMuted, own.isSelfDeafened)
+    }
+
+    private func restoreAfterReconnect(_ client: MumbleClient) {
+        guard let restore = restoreState else { return }
+        restoreState = nil
+        Task {
+            let state = await client.session.state
+            do {
+                if restore.deafened {
+                    try await client.setSelfDeaf(true)
+                } else if restore.muted {
+                    try await client.setSelfMute(true)
+                }
+                if let own = state.ownUser, own.channelID != restore.channelID,
+                   state.channels[restore.channelID] != nil {
+                    try await client.joinChannel(restore.channelID)
+                    self.log.add("Zurück in Kanal \(state.channels[restore.channelID]?.name ?? "\(restore.channelID)")")
+                }
+            } catch {
+                self.log.add("Zustand nach Wiederverbinden nicht hergestellt: \(error)")
+            }
+        }
+    }
+
+    /// Anzeige für Sperrbildschirm und Systemknöpfe: eigener Kanal.
+    var currentChannelTitle: String {
+        if let own = server.ownUser, let channel = server.channels[own.channelID] { return channel.name }
+        return serverName ?? "Mumble"
     }
 
     private func handle(_ event: ServerEvent) {
@@ -441,6 +823,8 @@ final class AppModel {
         case .userMoved(let session, let from, let to, _):
             if session == server.ownSession {
                 log.add("Eigener Kanal jetzt \(server.channels[to]?.name ?? "\(to)")")
+                hardwareButtons.update(enabled: AppSettings.headsetButtonPushToTalk,
+                                       title: server.channels[to]?.name ?? currentChannelTitle, subtitle: serverName)
             } else if let own = server.ownUser?.channelID, to == own || from == own {
                 playSound(to == own ? .userJoined : .userLeft)
             }
@@ -482,11 +866,53 @@ final class AppModel {
         AudioServicesPlaySystemSound(sound.systemSoundID)
     }
 
+    static func describe(_ cause: DisconnectCause) -> String {
+        switch cause {
+        case .requested: "selbst getrennt"
+        case .connectFailed(let reason): reason
+        case .connectionLost(let reason): reason.map { "Verbindung abgebrochen (\($0))" } ?? "Verbindung abgebrochen"
+        case .pingTimeout: "keine Antwort vom Server"
+        case .certificateRejected: "Serverzertifikat nicht vertraut"
+        case .rejected(_, let reason): "abgelehnt" + (reason.map { ": \($0)" } ?? "")
+        case .removed(let reason, let banned): (banned ? "gebannt" : "vom Server entfernt") + (reason.map { ": \($0)" } ?? "")
+        }
+    }
+
+    static func describe(_ source: PushToTalkLatch.Source) -> String {
+        switch source {
+        case .screen: "Bildschirm"
+        case .headset: "Headset-Taste"
+        case .shortcut: "Kurzbefehl"
+        case .system: "Systemknopf"
+        }
+    }
+
     static func describe(_ path: VoicePath) -> String {
         switch path {
         case .none: "noch kein Schlüssel"
         case .udp: "UDP"
         case .tunnel: "TCP-Tunnel"
         }
+    }
+}
+
+/// Ziel der Aufnahme: der jeweils aktuelle Client. Die Aufnahme läuft über
+/// Neuverbindungen hinweg weiter; nur das Ziel wechselt.
+final class MicrophoneTarget: @unchecked Sendable {
+    private let lock = NSLock()
+    private var current: MumbleClient?
+
+    var client: MumbleClient? {
+        get { lock.withLock { current } }
+        set { lock.withLock { current = newValue } }
+    }
+
+    /// Von der seriellen Queue der Aufnahme gerufen.
+    func process(_ samples: [Float]) {
+        client?.processMicrophone(samples)
+    }
+
+    func endTransmission() {
+        client?.endTransmission()
     }
 }

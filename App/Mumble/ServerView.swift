@@ -146,6 +146,19 @@ private struct StatusRow: View {
         VStack(alignment: .leading, spacing: 4) {
             Label(stateText, systemImage: stateIcon)
                 .font(.headline)
+            if let reconnect = model.reconnectStatus {
+                ReconnectRow(status: reconnect)
+            }
+            if model.isAudioSuspended {
+                HStack {
+                    Label("Audio angehalten", systemImage: "speaker.slash")
+                        .foregroundStyle(.orange)
+                    Spacer()
+                    Button("Fortsetzen") { model.resumeAudio() }
+                        .buttonStyle(.bordered)
+                }
+                .font(.subheadline)
+            }
             if let status = model.voiceStatus {
                 Text("Sprache: \(AppModel.describe(status.path))"
                      + (status.udpPingMilliseconds.map { String(format: ", Ping %.0f ms", $0) } ?? ""))
@@ -184,7 +197,10 @@ private struct StatusRow: View {
     }
 
     private var stateText: String {
-        switch model.connectionState {
+        if model.reconnectStatus != nil, model.connectionState != .connected {
+            return "Verbindung verloren"
+        }
+        return switch model.connectionState {
         case .idle: "Bereit"
         case .connecting: "Verbinde …"
         case .synchronizing: "Anmeldung …"
@@ -194,7 +210,8 @@ private struct StatusRow: View {
     }
 
     private var stateIcon: String {
-        switch model.connectionState {
+        if model.reconnectStatus != nil { return "arrow.triangle.2.circlepath" }
+        return switch model.connectionState {
         case .connected: "checkmark.circle.fill"
         case .disconnected: "xmark.circle"
         default: "arrow.triangle.2.circlepath"
@@ -291,5 +308,46 @@ private struct UserRow: View {
             badges.append(Badge(symbol: "text.bubble", color: .secondary, label: "mit Kommentar"))
         }
         return badges
+    }
+}
+
+/// Wiederverbinden: Grund, Versuch, Wartezeit, Netz.
+private struct ReconnectRow: View {
+    @Environment(AppModel.self) private var model
+    let status: AppModel.ReconnectStatus
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if let reason = status.reason {
+                Text(reason)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            HStack {
+                if status.isWaitingForNetwork {
+                    Label("Warte auf Netz …", systemImage: "wifi.slash")
+                } else if let date = status.retryDate {
+                    Label {
+                        Text("Versuch \(status.attempt) in \(date, style: .timer)")
+                    } icon: {
+                        Image(systemName: "clock.arrow.circlepath")
+                    }
+                } else {
+                    Label("Versuch \(status.attempt) läuft …", systemImage: "arrow.triangle.2.circlepath")
+                }
+                Spacer()
+                if status.retryDate != nil {
+                    Button("Jetzt") { model.reconnectNow() }
+                        .buttonStyle(.bordered)
+                }
+            }
+            .font(.subheadline)
+            .foregroundStyle(.orange)
+            if let path = model.networkPath {
+                Text("Netz: \(path.summary)")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
     }
 }
