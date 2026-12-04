@@ -6,7 +6,8 @@ import Foundation
 import MumbleKit
 import Testing
 
-@Suite("Sprache über lokalen mumble-server", .serialized, .enabled(if: LocalMumbleServer.isAvailable))
+@Suite("Sprache über lokalen mumble-server", .serialized, .enabled(if: LocalMumbleServer.isAvailable),
+       .timeLimit(LocalMumbleServer.testTimeLimit))
 struct VoiceIntegrationTests {
     private func makeClient(server: LocalMumbleServer, name: String, udp: Bool) -> (MumbleClient, POSIXDatagramTransport?) {
         let datagram = udp ? POSIXDatagramTransport(host: "127.0.0.1", port: server.port) : nil

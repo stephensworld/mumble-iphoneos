@@ -51,7 +51,8 @@ private final class TestClient: Sendable {
     }
 }
 
-@Suite("Lokaler mumble-server", .serialized, .enabled(if: LocalMumbleServer.isAvailable))
+@Suite("Lokaler mumble-server", .serialized, .enabled(if: LocalMumbleServer.isAvailable),
+       .timeLimit(LocalMumbleServer.testTimeLimit))
 struct LocalServerTests {
     @Test func loginChannelTreeAndChannelSwitch() async throws {
         let server = try LocalMumbleServer()

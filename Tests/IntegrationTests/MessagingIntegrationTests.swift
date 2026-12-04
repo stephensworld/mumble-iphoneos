@@ -7,7 +7,7 @@ import MumbleKit
 import Testing
 
 @Suite("Textnachrichten, Ping und Zertifikat gegen lokalen mumble-server", .serialized,
-       .enabled(if: LocalMumbleServer.isAvailable))
+       .enabled(if: LocalMumbleServer.isAvailable), .timeLimit(LocalMumbleServer.testTimeLimit))
 struct MessagingIntegrationTests {
     private func makeClient(server: LocalMumbleServer, name: String,
                             identity: (certificate: String, key: String)? = nil) -> MumbleClient {
