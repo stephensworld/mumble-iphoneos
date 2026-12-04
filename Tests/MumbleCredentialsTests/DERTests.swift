@@ -66,4 +66,50 @@ struct DERTests {
         #expect(throws: DERError.malformed) { try DER.parse([0x30, 0x80, 0x00, 0x00]) }
         #expect(throws: DERError.unexpectedTag(DER.Tag.integer)) { try DER.parse(DER.integer(1)).octetString() }
     }
+
+    /// Verschachtelt `depth` konstruierte Elemente um `inner`, ohne dabei
+    /// selbst quadratisch zu kopieren.
+    static func nested(tag: UInt8, depth: Int, around inner: [UInt8]) -> [UInt8] {
+        var headers: [[UInt8]] = []
+        var length = inner.count
+        for _ in 0..<depth {
+            let header = [tag] + DER.encodeLength(length)
+            headers.append(header)
+            length += header.count
+        }
+        return headers.reversed().flatMap { $0 } + inner
+    }
+
+    @Test func nestingDepthIsLimited() throws {
+        func walk(_ bytes: [UInt8]) throws -> Int {
+            var node = try DER.parse(bytes)
+            var levels = 0
+            while node.isConstructed {
+                node = try #require(try node.children().first)
+                levels += 1
+            }
+            return levels
+        }
+        let allowed = Self.nested(tag: DER.Tag.sequence, depth: DER.maximumDepth, around: DER.nullValue())
+        #expect(try walk(allowed) == DER.maximumDepth)
+        let tooDeep = Self.nested(tag: DER.Tag.sequence, depth: DER.maximumDepth + 1, around: DER.nullValue())
+        #expect(throws: DERError.nestingTooDeep) { try walk(tooDeep) }
+    }
+
+    /// Prüfer-Fuzzfall: 200 000 Ebenen (rund 1 MB) dürfen weder den Stapel
+    /// sprengen noch durch Kopieren je Ebene quadratisch lange dauern.
+    @Test func deepInputIsCheap() throws {
+        let bytes = Self.nested(tag: DER.Tag.octetString | 0x20, depth: 200_000, around: [0x04, 0x00])
+        let start = ContinuousClock.now
+        var node = try DER.parse(bytes)
+        var error: (any Error)?
+        do {
+            while true { node = try #require(try node.children().first) }
+        } catch let caught {
+            error = caught
+        }
+        #expect(error as? DERError == .nestingTooDeep)
+        #expect(node.encoded.count > 900_000)
+        #expect(ContinuousClock.now - start < .seconds(5))
+    }
 }

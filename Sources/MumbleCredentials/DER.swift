@@ -135,9 +135,14 @@ public enum DER {
 
     // MARK: Lesen
 
+    /// Größte erlaubte Schachtelungstiefe. Die unterstützten Formate kommen
+    /// mit weniger als zehn Ebenen aus; die Grenze schützt rekursive Leser
+    /// vor präparierten Daten.
+    public static let maximumDepth = 32
+
     /// Liest genau ein Element; überzählige Bytes sind ein Fehler.
     public static func parse(_ bytes: [UInt8]) throws -> Node {
-        var reader = Reader(bytes[...])
+        var reader = Reader(bytes[...], depth: 0)
         let node = try reader.next()
         guard reader.isAtEnd else { throw DERError.trailingData }
         return node
@@ -147,20 +152,34 @@ public enum DER {
         try parse([UInt8](data))
     }
 
-    /// Ein gelesenes Element.
+    /// Ein gelesenes Element. Es verweist nur auf die Bytes der Eingabe;
+    /// Unterelemente teilen sich denselben Speicher, sodass tiefe
+    /// Schachtelung nicht zu wiederholtem Kopieren führt.
     public struct Node: Sendable, Equatable {
         public let tag: UInt8
-        /// Inhalt ohne Tag und Länge.
-        public let content: [UInt8]
         /// Vollständige Kodierung mit Tag und Länge.
-        public let encoded: [UInt8]
+        let encodedBytes: ArraySlice<UInt8>
+        /// Inhalt ohne Tag und Länge.
+        let contentBytes: ArraySlice<UInt8>
+        /// Schachtelungstiefe (0 für das äußerste Element).
+        let depth: Int
+
+        /// Inhalt ohne Tag und Länge.
+        public var content: [UInt8] { Array(contentBytes) }
+        /// Vollständige Kodierung mit Tag und Länge.
+        public var encoded: [UInt8] { Array(encodedBytes) }
 
         public var isConstructed: Bool { tag & 0x20 != 0 }
+
+        public static func == (lhs: Node, rhs: Node) -> Bool {
+            lhs.tag == rhs.tag && lhs.encodedBytes.elementsEqual(rhs.encodedBytes)
+        }
 
         /// Unterelemente eines konstruierten Elements.
         public func children() throws -> [Node] {
             guard isConstructed else { throw DERError.unexpectedTag(tag) }
-            var reader = Reader(content[...])
+            guard depth < DER.maximumDepth else { throw DERError.nestingTooDeep }
+            var reader = Reader(contentBytes, depth: depth + 1)
             var result: [Node] = []
             while !reader.isAtEnd { result.append(try reader.next()) }
             return result
@@ -196,6 +215,7 @@ public enum DER {
         /// Ganzzahl als Int (für Versionsnummern und Iterationszahlen).
         public func intValue() throws -> Int {
             try expect(DER.Tag.integer)
+            let content = self.content
             guard !content.isEmpty, content.count <= 8, content[0] & 0x80 == 0 else { throw DERError.malformed }
             return content.reduce(0) { $0 << 8 | Int($1) }
         }
@@ -219,6 +239,7 @@ public enum DER {
         public func string() throws -> String {
             switch tag {
             case DER.Tag.bmpString:
+                let content = self.content
                 guard content.count % 2 == 0 else { throw DERError.malformed }
                 let units = stride(from: 0, to: content.count, by: 2).map { UInt16(content[$0]) << 8 | UInt16(content[$0 + 1]) }
                 return String(decoding: units, as: UTF16.self)
@@ -265,8 +286,12 @@ public enum DER {
 
     struct Reader {
         private var bytes: ArraySlice<UInt8>
+        private let depth: Int
 
-        init(_ bytes: ArraySlice<UInt8>) { self.bytes = bytes }
+        init(_ bytes: ArraySlice<UInt8>, depth: Int) {
+            self.bytes = bytes
+            self.depth = depth
+        }
 
         var isAtEnd: Bool { bytes.isEmpty }
 
@@ -287,9 +312,9 @@ public enum DER {
                 for _ in 0..<count { length = length << 8 | Int(bytes.removeFirst()) }
             }
             guard bytes.count >= length else { throw DERError.truncated }
-            let content = Array(bytes.prefix(length))
+            let content = bytes.prefix(length)
             bytes = bytes.dropFirst(length)
-            return Node(tag: tag, content: content, encoded: Array(original[start..<bytes.startIndex]))
+            return Node(tag: tag, encodedBytes: original[start..<bytes.startIndex], contentBytes: content, depth: depth)
         }
     }
 }
@@ -300,6 +325,8 @@ public enum DERError: Error, Sendable, Equatable {
     case trailingData
     case malformed
     case unexpectedTag(UInt8)
+    /// Mehr als `DER.maximumDepth` Ebenen.
+    case nestingTooDeep
 }
 
 /// Objektkennung (OID) wie „1.2.840.113549.1.1.11“.
