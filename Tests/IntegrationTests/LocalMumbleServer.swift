@@ -28,7 +28,7 @@ final class LocalMumbleServer: @unchecked Sendable {
     private var stopped = false
 
     init() throws {
-        port = UInt16.random(in: 40000...59000)
+        port = Self.freePort()
         directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("mumble-server-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -81,6 +81,35 @@ final class LocalMumbleServer: @unchecked Sendable {
     }
 
     deinit { stop() }
+
+    /// Zufälliger freier Port (TCP und UDP) unterhalb des Bereichs, aus dem
+    /// Linux kurzlebige Client-Ports vergibt (32768–60999). Sonst kann ein
+    /// gerade offener Client-Socket eines parallel laufenden Tests den Port
+    /// belegen und der Server startet nicht.
+    private static func freePort() -> UInt16 {
+        for _ in 0..<50 {
+            let port = UInt16.random(in: 20000...32000)
+            if isFree(port, type: Int32(SOCK_STREAM.rawValue)), isFree(port, type: Int32(SOCK_DGRAM.rawValue)) {
+                return port
+            }
+        }
+        return UInt16.random(in: 20000...32000)
+    }
+
+    private static func isFree(_ port: UInt16, type: Int32) -> Bool {
+        let fd = socket(AF_INET, type, 0)
+        guard fd >= 0 else { return false }
+        defer { close(fd) }
+        var address = sockaddr_in()
+        address.sin_family = sa_family_t(AF_INET)
+        address.sin_port = port.bigEndian
+        address.sin_addr.s_addr = inet_addr("127.0.0.1")
+        return withUnsafePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                bind(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) == 0
+            }
+        }
+    }
 
     /// Wartet, bis der Server Verbindungen annimmt.
     func waitUntilReady(timeout: Duration = .seconds(10)) async throws {
