@@ -194,6 +194,22 @@ public actor VoiceAudioEngine {
         }
     }
 
+    /// Wechselt die Quelle der Wiedergabe, etwa nach einem Neuaufbau der
+    /// Verbindung. Engine, Aufnahme und Audio-Session laufen weiter; das
+    /// hält die App im Hintergrund am Leben, während neu verbunden wird.
+    /// Die Player der bisherigen Sprecher werden entfernt (die Sitzungs-
+    /// nummern gelten nur für eine Verbindung).
+    public func replacePlayback(with frames: AsyncStream<DecodedVoiceFrame>) {
+        consumeTask?.cancel()
+        for session in Array(players.keys) { removeSpeaker(session) }
+        consumeTask = Task { [weak self] in
+            for await frame in frames {
+                guard let self else { return }
+                await self.schedule(frame)
+            }
+        }
+    }
+
     /// Hält Wiedergabe und Aufnahme an und gibt die Audio-Session frei.
     public func stop() {
         consumeTask?.cancel()
