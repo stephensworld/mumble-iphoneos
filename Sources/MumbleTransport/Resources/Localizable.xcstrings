@@ -1,0 +1,149 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "%@ (expensive)" : {
+      "comment" : "Network path summary: interface name, marked as expensive (e.g. personal hotspot).",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ (teuer)"
+          }
+        }
+      }
+    },
+    "%@, Low Data Mode" : {
+      "comment" : "Network path summary: interface (and cost) followed by Low Data Mode.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@, Datensparmodus"
+          }
+        }
+      }
+    },
+    "Cellular" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mobilfunk"
+          }
+        }
+      }
+    },
+    "Ethernet" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ethernet"
+          }
+        }
+      }
+    },
+    "Loopback" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Loopback"
+          }
+        }
+      }
+    },
+    "Other (VPN etc.)" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Andere (VPN o. ä.)"
+          }
+        }
+      }
+    },
+    "Wi-Fi" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "WLAN"
+          }
+        }
+      }
+    },
+    "already connected" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "bereits verbunden"
+          }
+        }
+      }
+    },
+    "connection closed" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verbindung geschlossen"
+          }
+        }
+      }
+    },
+    "connection failed: %@" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verbindung fehlgeschlagen: %@"
+          }
+        }
+      }
+    },
+    "no network" : {
+      "comment" : "Summary of the network path when there is none.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "kein Netz"
+          }
+        }
+      }
+    },
+    "not connected" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "nicht verbunden"
+          }
+        }
+      }
+    },
+    "server certificate not trusted (SHA-256 %@)" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Serverzertifikat nicht vertraut (SHA-256 %@)"
+          }
+        }
+      }
+    },
+    "server certificate not trusted (SHA-256 unknown)" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Serverzertifikat nicht vertraut (SHA-256 unbekannt)"
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}

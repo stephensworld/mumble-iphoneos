@@ -17,6 +17,7 @@ let package = Package(
         .library(name: "MumbleProto", targets: ["MumbleProto"]),
         .library(name: "MumbleProtocol", targets: ["MumbleProtocol"]),
         .library(name: "MumbleModel", targets: ["MumbleModel"]),
+        .library(name: "MumbleTransport", targets: ["MumbleTransport"]),
         .library(name: "MumbleCrypto", targets: ["MumbleCrypto"]),
     ],
     dependencies: [
@@ -55,6 +56,16 @@ let package = Package(
                 .product(name: "CryptoExtras", package: "swift-crypto"),
             ]
         ),
+        // Transport abstraction, Network.framework implementation (Apple only).
+        // Fingerprints via CryptoKit, on Linux via swift-crypto.
+        .target(
+            name: "MumbleTransport",
+            dependencies: [
+                "MumbleProtocol", "MumbleProto",
+                .product(name: "Crypto", package: "swift-crypto", condition: .when(platforms: [.linux])),
+            ],
+            resources: [.process("Resources")]
+        ),
         .testTarget(
             name: "MumbleProtocolTests",
             dependencies: ["MumbleProtocol", "MumbleProto"]
@@ -62,6 +73,10 @@ let package = Package(
         .testTarget(
             name: "MumbleModelTests",
             dependencies: ["MumbleModel", "MumbleProtocol", "MumbleProto"]
+        ),
+        .testTarget(
+            name: "MumbleTransportTests",
+            dependencies: ["MumbleTransport", "MumbleProtocol", "MumbleModel", "MumbleProto"]
         ),
         .testTarget(
             name: "MumbleCryptoTests",
