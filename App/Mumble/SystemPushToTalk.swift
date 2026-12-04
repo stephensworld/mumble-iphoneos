@@ -141,7 +141,13 @@ extension SystemPushToTalk: PTChannelManagerDelegate {
     }
 
     nonisolated func channelManager(_ channelManager: PTChannelManager, didDeactivate audioSession: AVAudioSession) {
-        Task { @MainActor in self.model.log.add("Systemsprechtaste: Audio-Session deaktiviert") }
+        Task { @MainActor in
+            self.model.log.add("Systemsprechtaste: Audio-Session deaktiviert")
+            // Der Empfang braucht die dauerhaft aktive Audio-Session: nach dem
+            // Senden über den Systemknopf wieder aktivieren und die Engine
+            // neu aufbauen.
+            if self.model.isSessionActive { self.model.resumeAudio() }
+        }
     }
 
     nonisolated func channelManager(_ channelManager: PTChannelManager, failedToJoinChannel channelUUID: UUID,
