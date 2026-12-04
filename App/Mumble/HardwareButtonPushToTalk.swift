@@ -40,9 +40,10 @@ final class HardwareButtonPushToTalk {
         let center = MPRemoteCommandCenter.shared()
         for command in [center.togglePlayPauseCommand, center.playCommand, center.pauseCommand] {
             command.isEnabled = true
-            let target = command.addTarget { [weak self] _ in
-                // Das System ruft die Kommandos auf dem Hauptthread.
-                MainActor.assumeIsolated { self?.onPress?() }
+            let target = command.addTarget { @Sendable [weak self] _ in
+                // Auf welchem Thread das System ruft, ist nicht zugesichert:
+                // auf den Main Actor wechseln und sofort bestätigen.
+                Task { @MainActor in self?.onPress?() }
                 return .success
             }
             registrations.append((command, target))
