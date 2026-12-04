@@ -134,6 +134,22 @@ public protocol ServerCertificateStore: Sendable {
     func setFingerprint(_ fingerprint: String?, host: String, port: UInt16)
 }
 
+/// Ein gespeicherter Server-Fingerabdruck (für die Anzeige in den Einstellungen).
+public struct TrustedServerCertificate: Sendable, Equatable, Identifiable {
+    public let host: String
+    public let port: UInt16
+    /// SHA-256 des Server-Zertifikats.
+    public let fingerprint: String
+
+    public init(host: String, port: UInt16, fingerprint: String) {
+        self.host = host
+        self.port = port
+        self.fingerprint = fingerprint
+    }
+
+    public var id: String { UserDefaultsCertificateStore.entryKey(host: host, port: port) }
+}
+
 /// Vertrauensentscheidungen in `UserDefaults`, ein Wörterbuch unter einem
 /// Schlüssel: „host:port“ → SHA-256-Fingerabdruck.
 public final class UserDefaultsCertificateStore: ServerCertificateStore, @unchecked Sendable {
@@ -167,5 +183,33 @@ public final class UserDefaultsCertificateStore: ServerCertificateStore, @unchec
         var entries = (defaults.dictionary(forKey: key) as? [String: String]) ?? [:]
         entries[Self.entryKey(host: host, port: port)] = fingerprint
         defaults.set(entries, forKey: key)
+    }
+
+    /// Alle gespeicherten Einträge, nach Host und Port sortiert.
+    public func allEntries() -> [TrustedServerCertificate] {
+        lock.lock()
+        let entries = (defaults.dictionary(forKey: key) as? [String: String]) ?? [:]
+        lock.unlock()
+        return entries.compactMap { entry, fingerprint in
+            Self.parseEntryKey(entry).map { TrustedServerCertificate(host: $0.host, port: $0.port, fingerprint: fingerprint) }
+        }
+        .sorted { ($0.host, $0.port) < ($1.host, $1.port) }
+    }
+
+    /// Entfernt alle gespeicherten Entscheidungen.
+    public func removeAll() {
+        lock.lock()
+        defer { lock.unlock() }
+        defaults.removeObject(forKey: key)
+    }
+
+    /// Zerlegt „host:port“ bzw. „[v6-adresse]:port“.
+    public static func parseEntryKey(_ entry: String) -> (host: String, port: UInt16)? {
+        guard let colon = entry.lastIndex(of: ":"), let port = UInt16(entry[entry.index(after: colon)...]) else {
+            return nil
+        }
+        var host = String(entry[..<colon])
+        if host.hasPrefix("[") && host.hasSuffix("]") { host = String(host.dropFirst().dropLast()) }
+        return host.isEmpty ? nil : (host, port)
     }
 }

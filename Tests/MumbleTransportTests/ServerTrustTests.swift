@@ -115,6 +115,29 @@ struct ServerTrustTests {
         #expect(UserDefaultsCertificateStore.entryKey(host: "2001:db8::1", port: 64738) == "[2001:db8::1]:64738")
     }
 
+    @Test func storedEntriesCanBeListedAndRemoved() {
+        let fresh = FreshDefaults()
+        let store = UserDefaultsCertificateStore(defaults: fresh.defaults)
+        #expect(store.allEntries().isEmpty)
+        store.setFingerprint("AA:BB", host: "stwo.biz", port: 8085)
+        store.setFingerprint("CC:DD", host: "2001:db8::1", port: 64738)
+        store.setFingerprint("EE:FF", host: "Alpha.example.org", port: 64738)
+        let entries = store.allEntries()
+        #expect(entries.map(\.host) == ["2001:db8::1", "alpha.example.org", "stwo.biz"])
+        #expect(entries.map(\.port) == [64738, 64738, 8085])
+        #expect(entries.first?.fingerprint == "CC:DD")
+        #expect(entries.first?.id == "[2001:db8::1]:64738")
+
+        store.setFingerprint(nil, host: entries[2].host, port: entries[2].port)
+        #expect(store.allEntries().count == 2)
+        store.removeAll()
+        #expect(store.allEntries().isEmpty)
+
+        #expect(UserDefaultsCertificateStore.parseEntryKey("host") == nil)
+        #expect(UserDefaultsCertificateStore.parseEntryKey(":1") == nil)
+        #expect(UserDefaultsCertificateStore.parseEntryKey("h:70000") == nil)
+    }
+
     @Test func rejectionErrorNamesFingerprint() {
         let error = TransportError.serverCertificateRejected(fingerprint: sha256)
         #expect(String(describing: error).contains(sha256))
