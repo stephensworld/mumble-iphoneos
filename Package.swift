@@ -17,9 +17,15 @@ let package = Package(
         .library(name: "MumbleProto", targets: ["MumbleProto"]),
         .library(name: "MumbleProtocol", targets: ["MumbleProtocol"]),
         .library(name: "MumbleModel", targets: ["MumbleModel"]),
+        .library(name: "MumbleCrypto", targets: ["MumbleCrypto"]),
     ],
     dependencies: [
         .package(url: "https://github.com/apple/swift-protobuf.git", from: "1.42.0"),
+        // On Linux: AES block function for OCB2 and hashes for certificate
+        // fingerprints (CommonCrypto and CryptoKit on Apple platforms).
+        // Everywhere: RSA, PBKDF2 and AES-CBC for client certificates and
+        // PKCS#12 (`MumbleCredentials`).
+        .package(url: "https://github.com/apple/swift-crypto.git", from: "5.0.0"),
     ],
     targets: [
         // Code generated from Proto/*.proto (Scripts/generate-proto.sh).
@@ -38,6 +44,17 @@ let package = Package(
             dependencies: ["MumbleProtocol", "MumbleProto"],
             resources: [.process("Resources")]
         ),
+        // OCB2-AES128 (CryptState) for the voice channel.
+        .target(
+            name: "MumbleCrypto",
+            dependencies: [
+                .product(name: "Crypto", package: "swift-crypto", condition: .when(platforms: [.linux])),
+                // Without a platform condition: otherwise Xcode applies it to the
+                // whole product, and MumbleCredentials does not link on Apple.
+                // On Apple, MumbleCrypto still uses CommonCrypto.
+                .product(name: "CryptoExtras", package: "swift-crypto"),
+            ]
+        ),
         .testTarget(
             name: "MumbleProtocolTests",
             dependencies: ["MumbleProtocol", "MumbleProto"]
@@ -45,6 +62,10 @@ let package = Package(
         .testTarget(
             name: "MumbleModelTests",
             dependencies: ["MumbleModel", "MumbleProtocol", "MumbleProto"]
+        ),
+        .testTarget(
+            name: "MumbleCryptoTests",
+            dependencies: ["MumbleCrypto"]
         ),
     ],
     swiftLanguageModes: [.v6]
