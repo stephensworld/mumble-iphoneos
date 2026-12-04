@@ -186,6 +186,7 @@ final class AppModel {
                                + Double(delay.components.attoseconds) / 1e18))
                 retryTask = Task {
                     do { try await Task.sleep(for: delay) } catch { return }
+                    guard !Task.isCancelled else { return }
                     self.retryTask = nil
                     self.perform(self.supervisor.handle(.retryTimerFired))
                 }
@@ -517,6 +518,7 @@ final class AppModel {
         guard let deadline = latch.deadline else { return }
         latchExpiryTask = Task {
             do { try await Task.sleep(until: deadline, clock: .continuous) } catch { return }
+            guard !Task.isCancelled else { return }
             guard self.latch.expire() else { return }
             self.log.add("Senden nach Zeitgrenze beendet")
             self.applyLatch()
