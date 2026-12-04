@@ -10,16 +10,20 @@ Autor: Stephan Eichmeier, DL4STE
 
 ## Stand
 
-Meilenstein 4: aus der Test-App wird die App. Control-Kanal und
-Server-Zustand (M1), Sprachempfang über OCB2-verschlüsseltes UDP mit
-Rückfall auf den TCP-Tunnel, Opus und Jitterpuffer pro Sprecher (M2),
-Senden mit Voice Processing, Sprechtaste, Sprachaktivierung und
-Dauersenden (M3); dazu Client-Zertifikate (erzeugen wie der
-Desktop-Client, PKCS#12 importieren und exportieren, Ablage im
-Schlüsselbund), Serverliste mit SwiftData und UDP-Ping (Version,
-Benutzer, Bandbreite, Laufzeit), Passwörter und Zugriffstoken,
-gespeicherte Serverzertifikate verwalten, Einstellungen, Textnachrichten,
-Kanalbeschreibungen und Registrieren.
+Meilenstein 5: Hintergrundbetrieb und Vorbereitung für TestFlight.
+Control-Kanal und Server-Zustand (M1), Sprachempfang über
+OCB2-verschlüsseltes UDP mit Rückfall auf den TCP-Tunnel, Opus und
+Jitterpuffer pro Sprecher (M2), Senden mit Voice Processing, Sprechtaste,
+Sprachaktivierung und Dauersenden (M3), Client-Zertifikate, Serverliste
+mit SwiftData und UDP-Ping, Einstellungen, Textnachrichten (M4). Neu:
+Verbindung und Audio laufen bei gesperrtem Bildschirm weiter; nach einem
+Abbruch, einem Ping-Zeitlimit oder einem Netzwechsel (WLAN/Mobilfunk)
+verbindet die App mit wachsender Wartezeit selbst neu und stellt Kanal
+und Stumm/Taub wieder her; Wiederaufnahme nach Anruf, Siri und anderen
+Audio-Apps; Senden per Headset-Taste, Kurzbefehl „Sprechen ein/aus“
+(Siri, Aktionstaste) und optional über die Systemsprechtaste des
+Push-to-Talk-Frameworks; Release-Konfiguration, Platzhalter-Icon,
+Privacy Manifest und Export-Angabe (`TESTFLIGHT.md`).
 
 ## Aufbau
 
@@ -30,10 +34,10 @@ Kanalbeschreibungen und Registrieren.
 | `MumbleModel` | `ServerState` (Kanalbaum, Benutzer, Rechte, Servereinstellungen) als Wertetyp, `actor ServerSession` mit Ereignis- und Schnappschuss-Strömen; `ChatMessage` und `TextMessageFormatter` (HTML ↔ Klartext); `ServerFavorite`, `ServerAddress`, `MumbleURL` für die Serverliste |
 | `MumbleProtocol` (UDP) | `UDPPacketCodec` für Audio und Ping im Protobuf-Format (ab 1.5) und im alten Format, Auswahl nach ausgehandelter Version |
 | `MumbleCrypto` | `CryptState`: OCB2-AES128 mit Nonce-/Resync-Logik und Statistik wie im Desktop-Client; AES über CommonCrypto (Apple) bzw. swift-crypto (Linux) |
-| `MumbleTransport` | Protokoll `ByteStreamTransport`, `ControlConnection` (Framing, Anmeldung, Ping), `InMemoryTransport` für Tests, `NetworkTransport` mit Network.framework (nur Apple-Plattformen); `DatagramTransport` mit `NetworkDatagramTransport` (UDP, nur Apple) und `InMemoryDatagramTransport` |
+| `MumbleTransport` | Protokoll `ByteStreamTransport`, `ControlConnection` (Framing, Anmeldung, Ping), `InMemoryTransport` für Tests, `NetworkTransport` mit Network.framework (nur Apple-Plattformen); `DatagramTransport` mit `NetworkDatagramTransport` (UDP, nur Apple) und `InMemoryDatagramTransport`; `NetworkPathSnapshot` (Entscheidung über Neuaufbau nach Netzwechsel) und `NetworkPathMonitor` (nur Apple) |
 | `COpus` | libopus 1.6.1 als C-Target (unveränderte Quellen, Gleitkomma, ohne SIMD/DNN) |
 | `MumbleAudio` | `OpusDecoder`/`OpusEncoder`, `JitterBuffer`, `VoiceReceiver` (Decoder pro Sprecher, 10-ms-Takt, PCM und Sprechstatus als `AsyncStream`), `VoiceActivityDetector`, `VoiceEncoder`/`VoiceTransmitter` (Frames, Pakete, Endmarke, Sendemodi), `VoiceAudioEngine` für Wiedergabe und Aufnahme mit AVAudioEngine (nur Apple) |
-| `MumbleClient` | `VoiceChannel` (CryptSetup, UDP-Ping, Wahl UDP/Tunnel, Resync) und `MumbleClient` als Fassade für die App (auch Textnachrichten, Beschreibungen anfordern, Registrieren); `ServerPinger` für die Serverliste |
+| `MumbleClient` | `VoiceChannel` (CryptSetup, UDP-Ping, Wahl UDP/Tunnel, Resync) und `MumbleClient` als Fassade für die App (auch Textnachrichten, Beschreibungen anfordern, Registrieren, Trennungsgrund und Ping-Zeitlimit); `ServerPinger` für die Serverliste; `ReconnectPolicy` und `ReconnectSupervisor` (Zustandsautomat für Wiederverbinden mit Wartezeiten), `PushToTalkLatch` (Sprechtaste aus mehreren Quellen mit Höchstdauer) |
 | `MumbleCredentials` | DER-Kodierung, selbstsigniertes Client-Zertifikat (RSA 2048, SHA-256, CN = Benutzername), `CertificateInfo`, PKCS#12 lesen und schreiben (PBES2/AES, HMAC-SHA256); `IdentityKeychain` und `KeychainPasswordStore` für den Schlüsselbund (nur Apple) |
 | `MumbleKit` | Sammelmodul für die App |
 
@@ -71,7 +75,8 @@ MUMBLE_RECORD_LOGIN=/tmp/login.bin swift test --filter IntegrationTests
 in Xcode öffnen. Dort wird auch `NetworkTransport` übersetzt; der
 Linux-Integrationstest ist auf macOS abgeschaltet.
 
-**App:** siehe `TESTEN-MAC.md` (XcodeGen, `App/project.yml`).
+**App:** siehe `TESTEN-MAC.md` (XcodeGen, `App/project.yml`), Upload
+nach TestFlight in `TESTFLIGHT.md`.
 
 libopus wird in Debug-Builds ohne Optimierung übersetzt (der Hinweis
 von libopus dazu ist abgeschaltet), in Release-Builds und im Archiv für
