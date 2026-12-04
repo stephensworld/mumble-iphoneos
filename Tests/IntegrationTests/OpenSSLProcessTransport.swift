@@ -52,7 +52,11 @@ final class OpenSSLProcessTransport: ByteStreamTransport, @unchecked Sendable {
                 continuation.yield(bytes)
             }
         }
-        process.terminationHandler = { _ in continuation.finish() }
+        // Das Ende des Stroms kommt allein über EOF auf stdout. Ein Beenden im
+        // terminationHandler liefe gegen den readabilityHandler und könnte die
+        // letzten Bytes (z. B. ein `Reject` direkt vor dem Verbindungsende)
+        // verwerfen: das Prozessende wird oft gemeldet, bevor der Pipe-Inhalt
+        // gelesen ist.
         try process.run()
     }
 
