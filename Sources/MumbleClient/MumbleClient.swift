@@ -223,6 +223,13 @@ public actor MumbleClient {
 
     /// Trennt die Verbindung.
     public func disconnect() async {
+        // Grund vor dem ersten `await` festhalten: Sonst meldet der Lese-
+        // Task beim Ende des Nachrichtenstroms (Actor-Reentrancy) einen
+        // Verbindungsverlust statt der eigenen Trennung.
+        if case .disconnected = connectionState {} else {
+            disconnectCause = .requested
+            setState(.disconnected(reason: nil))
+        }
         transmitter.close()
         pingTask?.cancel()
         watchdogTask?.cancel()
@@ -231,10 +238,6 @@ public actor MumbleClient {
         await control.close()
         await voice.close()
         await receiver.finish()
-        if case .disconnected = connectionState {} else {
-            disconnectCause = .requested
-            setState(.disconnected(reason: nil))
-        }
         statesContinuation.finish()
     }
 
