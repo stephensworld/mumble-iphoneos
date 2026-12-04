@@ -5,6 +5,7 @@ import AudioToolbox
 import Foundation
 import MumbleKit
 import Observation
+import UserNotifications
 
 /// Zustand der App: Verbindung, Client, Server-Zustand, Audio, Chat.
 @MainActor
@@ -89,6 +90,12 @@ final class AppModel {
                                                  jitter: 0.2, maximumAttempts: nil,
                                                  stableConnection: .seconds(30), connectTimeout: .seconds(20))
 
+    /// Im Vordergrund wird unbegrenzt neu verbunden. Im Hintergrund endet
+    /// das Wiederverbinden nach dieser Zeit: Die Sitzung wird beendet und
+    /// die Audio-Session freigegeben, damit die App nicht dauerhaft im
+    /// Hintergrund läuft.
+    static let backgroundReconnectLimit: Duration = .seconds(10 * 60)
+
     /// Gemeinsames Modell für App, Kurzbefehle und Systemtasten.
     static let shared = AppModel()
 
@@ -103,6 +110,10 @@ final class AppModel {
     private var audioStart: Task<Void, Never>?
     private var retryTask: Task<Void, Never>?
     private var connectTimeoutTask: Task<Void, Never>?
+    /// App im Vordergrund (nach `scenePhaseChanged`).
+    private var isInForeground = true
+    /// Läuft ab, wenn das Wiederverbinden im Hintergrund zu lange dauert.
+    private var backgroundReconnectTask: Task<Void, Never>?
     /// Zeitlimit angehalten, solange die Zertifikatsrückfrage offen ist.
     private var isConnectTimeoutPaused = false
     private var pathMonitor: NetworkPathMonitor?
@@ -204,6 +215,52 @@ final class AppModel {
             }
         }
         updateReconnectStatus()
+        updateBackgroundReconnectLimit()
+    }
+
+    /// Stellt oder löscht die Frist für das Wiederverbinden im Hintergrund.
+    private func updateBackgroundReconnectLimit() {
+        guard !isInForeground, supervisor.isReconnecting else {
+            backgroundReconnectTask?.cancel()
+            backgroundReconnectTask = nil
+            return
+        }
+        guard backgroundReconnectTask == nil else { return }
+        backgroundReconnectTask = Task {
+            do { try await Task.sleep(for: Self.backgroundReconnectLimit) } catch { return }
+            guard !Task.isCancelled else { return }
+            self.backgroundReconnectTask = nil
+            self.giveUpReconnectingInBackground()
+        }
+    }
+
+    /// Frist im Hintergrund abgelaufen: Sitzung beenden (gibt die
+    /// Audio-Session frei), als getrennt anzeigen und benachrichtigen.
+    private func giveUpReconnectingInBackground() {
+        guard !isInForeground, supervisor.isReconnecting else { return }
+        let minutes = Int(Self.backgroundReconnectLimit.components.seconds / 60)
+        let reason = "Getrennt: im Hintergrund nach \(minutes) Minuten keine Verbindung"
+        log.add("Wiederverbinden im Hintergrund aufgegeben")
+        perform(supervisor.handle(.stop))
+        connectionState = .disconnected(reason: reason)
+        notifyDisconnected(reason)
+    }
+
+    /// Mitteilung, dass die Sitzung im Hintergrund beendet wurde. Vorläufige
+    /// Erlaubnis (ohne Rückfrage): erscheint still in der Mitteilungszentrale.
+    private func notifyDisconnected(_ reason: String) {
+        let title = serverName ?? "Mumble"
+        Task {
+            let center = UNUserNotificationCenter.current()
+            guard (try? await center.requestAuthorization(options: [.alert, .sound, .provisional])) == true else {
+                return
+            }
+            let content = UNMutableNotificationContent()
+            content.title = title
+            content.body = reason
+            let request = UNNotificationRequest(identifier: "disconnected", content: content, trigger: nil)
+            try? await center.add(request)
+        }
     }
 
     /// Stellt das Zeitlimit für den Verbindungsaufbau. Während einer
@@ -290,6 +347,8 @@ final class AppModel {
         connectTimeoutTask?.cancel()
         connectTimeoutTask = nil
         isConnectTimeoutPaused = false
+        backgroundReconnectTask?.cancel()
+        backgroundReconnectTask = nil
         restoreState = nil
         isAudioSuspended = false
         hardwareButtons.update(enabled: false, title: "", subtitle: nil)
@@ -606,6 +665,8 @@ final class AppModel {
 
     /// Die App kommt in den Vordergrund oder geht in den Hintergrund.
     func scenePhaseChanged(isActive: Bool) {
+        isInForeground = isActive
+        updateBackgroundReconnectLimit()
         guard isSessionActive else { return }
         log.add(isActive ? "Vordergrund" : "Hintergrund")
         guard isActive, let output else { return }
