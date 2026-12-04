@@ -1,0 +1,108 @@
+# Xcode project of the app, generated with XcodeGen:
+#   cd App && xcodegen generate && open Mumble.xcodeproj
+#
+# Adjust bundle ID and team here (or after generating, in Xcode under
+# Signing & Capabilities). DEVELOPMENT_TEAM stays empty; choose your own
+# team in Xcode, otherwise the app cannot be installed on the iPhone.
+name: Mumble
+
+# System push-to-talk button (Push to Talk framework) only on request,
+# because it requires the entitlement com.apple.developer.push-to-talk:
+#   MUMBLE_PUSH_TO_TALK=YES xcodegen generate
+# Details in pushtotalk.yml.
+include:
+  - path: pushtotalk.yml
+    enable: ${MUMBLE_PUSH_TO_TALK}
+
+options:
+  bundleIdPrefix: de.dl4ste
+  # Source language English, German translation in the String Catalogs
+  # (Localizable, AppShortcuts, InfoPlist). XcodeGen derives the project's
+  # known regions from the development language and the localized
+  # resources; CFBundleLocalizations below lists en and de explicitly.
+  developmentLanguage: en
+  deploymentTarget:
+    iOS: "17.0"
+  createIntermediateGroups: true
+
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    CODE_SIGN_STYLE: Automatic
+    DEVELOPMENT_TEAM: ""
+    # Version for users; increase the build number by one for every
+    # upload to App Store Connect (see TESTFLIGHT.md).
+    MARKETING_VERSION: "0.5.0"
+    CURRENT_PROJECT_VERSION: "1"
+  configs:
+    # Archive for TestFlight: optimized. Xcode compiles the packages (libopus
+    # too) in the same configuration, with -Os for C.
+    Release:
+      SWIFT_OPTIMIZATION_LEVEL: -O
+      SWIFT_COMPILATION_MODE: wholemodule
+      GCC_OPTIMIZATION_LEVEL: s
+      DEBUG_INFORMATION_FORMAT: dwarf-with-dsym
+      VALIDATE_PRODUCT: YES
+
+packages:
+  MumbleKitSwift:
+    path: ..
+
+targets:
+  Mumble:
+    type: application
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: Mumble
+    dependencies:
+      - package: MumbleKitSwift
+        product: MumbleKit
+    info:
+      path: Mumble/Info.plist
+      properties:
+        CFBundleDisplayName: Mumble
+        CFBundleDevelopmentRegion: en
+        CFBundleLocalizations:
+          - en
+          - de
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen: {}
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        # Keep hearing voice while the app is in the background.
+        UIBackgroundModes:
+          - audio
+        # Asked on the first connection; without permission receive only.
+        # German translations in Mumble/InfoPlist.xcstrings.
+        NSMicrophoneUsageDescription: The app transmits your voice to the Mumble channel when you transmit (push to talk, voice activation or continuous transmission).
+        NSLocalNetworkUsageDescription: The app connects to Mumble servers, including on the local network.
+        # mumble:// links open the app.
+        CFBundleURLTypes:
+          - CFBundleURLName: de.dl4ste.mumble.link
+            CFBundleURLSchemes:
+              - mumble
+        # Export compliance: only standard algorithms (TLS via the system,
+        # AES-OCB2 for voice as required by the Mumble protocol, RSA,
+        # SHA-256, PBKDF2 and AES for client certificates), only to protect
+        # the app's own connection; source code public (BSD). Reasoning and
+        # note on France in TESTFLIGHT.md.
+        ITSAppUsesNonExemptEncryption: false
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: de.dl4ste.mumble
+        PRODUCT_NAME: Mumble
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SWIFT_STRICT_CONCURRENCY: complete
+        ENABLE_PREVIEWS: YES
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon

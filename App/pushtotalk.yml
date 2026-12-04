@@ -1,0 +1,25 @@
+# Turn on the system push-to-talk button (Apple's Push to Talk framework):
+#
+#   cd App && MUMBLE_PUSH_TO_TALK=YES xcodegen generate
+#
+# Without the variable it stays off (default), and the app needs no
+# special entitlement. When turned on, it requires
+# com.apple.developer.push-to-talk: in the Apple Developer portal under
+# Certificates, Identifiers & Profiles > Identifiers > App ID, enable the
+# capability "Push to Talk" (only with a paid membership in the Apple
+# Developer Program; a free personal team cannot sign the app with it).
+# See TESTFLIGHT.md.
+targets:
+  Mumble:
+    entitlements:
+      path: Mumble/Mumble.entitlements
+      properties:
+        com.apple.developer.push-to-talk: true
+    info:
+      properties:
+        # Merged with "audio" from project.yml.
+        UIBackgroundModes:
+          - push-to-talk
+    settings:
+      base:
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) MUMBLE_PUSH_TO_TALK
