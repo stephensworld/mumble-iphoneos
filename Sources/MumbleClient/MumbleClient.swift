@@ -185,6 +185,55 @@ public actor MumbleClient {
         try await control.send(.userState(move))
     }
 
+    /// Sendet eine Textnachricht (Klartext, wird als HTML maskiert) und
+    /// liefert sie als Eintrag für den eigenen Chatverlauf. Der Server
+    /// schickt eigene Nachrichten nicht zurück.
+    @discardableResult
+    public func sendTextMessage(_ text: String, to target: TextMessageTarget) async throws -> ChatMessage {
+        let state = await session.state
+        guard state.isSynchronized else { throw ClientError.notSynchronized }
+        let html = TextMessageFormatter.html(fromPlainText: text)
+        guard !html.isEmpty else { throw ClientError.emptyMessage }
+        if let limit = state.configuration.messageLength, limit > 0, html.utf8.count > limit {
+            throw ClientError.messageTooLong(limit: Int(limit))
+        }
+        var message = MumbleProto_TextMessage()
+        switch target {
+        case .channel(let id): message.channelID = [id]
+        case .tree(let id): message.treeID = [id]
+        case .users(let sessions): message.session = sessions
+        }
+        message.message = html
+        try await control.send(.textMessage(message))
+        return ChatMessage(own: text.trimmingCharacters(in: .whitespacesAndNewlines), html: html,
+                           target: target, state: state)
+    }
+
+    /// Fordert eine zu lange Kanalbeschreibung an; sie kommt als
+    /// `ChannelState` und steht danach in `Channel.description`.
+    public func requestChannelDescription(_ channelID: UInt32) async throws {
+        var request = MumbleProto_RequestBlob()
+        request.channelDescription = [channelID]
+        try await control.send(.requestBlob(request))
+    }
+
+    /// Fordert einen zu langen Benutzerkommentar an.
+    public func requestUserComment(_ session: UInt32) async throws {
+        var request = MumbleProto_RequestBlob()
+        request.sessionComment = [session]
+        try await control.send(.requestBlob(request))
+    }
+
+    /// Registriert den eigenen Benutzer auf dem Server (mit dem Zertifikat
+    /// der Verbindung), wie „Registrieren“ im Desktop-Client.
+    public func registerSelf() async throws {
+        guard let own = await session.state.ownSession else { throw ClientError.notSynchronized }
+        var state = MumbleProto_UserState()
+        state.session = own
+        state.userID = 0
+        try await control.send(.userState(state))
+    }
+
     /// Sendet eine beliebige Control-Nachricht.
     public func send(_ message: ControlMessage) async throws {
         try await control.send(message)
@@ -410,6 +459,9 @@ public enum ClientError: Error, Sendable, Equatable {
     case notSynchronized
     case timeout
     case disconnected(String?)
+    case emptyMessage
+    /// Nachricht länger als vom Server erlaubt (Bytes).
+    case messageTooLong(limit: Int)
 }
 
 #if canImport(Network)
