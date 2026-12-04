@@ -1,10 +1,10 @@
-# Xcode-Projekt der Test-App, erzeugt mit XcodeGen:
-#   cd App && xcodegen generate && open MumbleTest.xcodeproj
+# Xcode-Projekt der App, erzeugt mit XcodeGen:
+#   cd App && xcodegen generate && open Mumble.xcodeproj
 #
 # Bundle-ID und Team hier anpassen (oder nach dem Erzeugen in Xcode unter
 # Signing & Capabilities). DEVELOPMENT_TEAM bleibt leer; in Xcode das
 # eigene Team wählen, sonst lässt sich die App nicht auf das iPhone laden.
-name: MumbleTest
+name: Mumble
 
 options:
   bundleIdPrefix: de.dl4ste
@@ -17,7 +17,7 @@ settings:
     SWIFT_VERSION: "6.0"
     CODE_SIGN_STYLE: Automatic
     DEVELOPMENT_TEAM: ""
-    MARKETING_VERSION: "0.3.0"
+    MARKETING_VERSION: "0.4.0"
     CURRENT_PROJECT_VERSION: "1"
 
 packages:
@@ -25,19 +25,19 @@ packages:
     path: ..
 
 targets:
-  MumbleTest:
+  Mumble:
     type: application
     platform: iOS
     deploymentTarget: "17.0"
     sources:
-      - path: MumbleTest
+      - path: Mumble
     dependencies:
       - package: MumbleKitSwift
         product: MumbleKit
     info:
-      path: MumbleTest/Info.plist
+      path: Mumble/Info.plist
       properties:
-        CFBundleDisplayName: Mumble Test
+        CFBundleDisplayName: Mumble
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UILaunchScreen: {}
@@ -58,10 +58,15 @@ targets:
         # Abgefragt beim ersten Verbinden; ohne Erlaubnis nur Empfang.
         NSMicrophoneUsageDescription: Die App überträgt deine Stimme in den Mumble-Kanal, wenn du sendest (Sprechtaste, Sprachaktivierung oder Dauersenden).
         NSLocalNetworkUsageDescription: Die App verbindet sich mit Mumble-Servern, auch im lokalen Netz.
+        # mumble://-Links öffnen die App.
+        CFBundleURLTypes:
+          - CFBundleURLName: de.dl4ste.mumble.link
+            CFBundleURLSchemes:
+              - mumble
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: de.dl4ste.mumble
-        PRODUCT_NAME: MumbleTest
+        PRODUCT_NAME: Mumble
         TARGETED_DEVICE_FAMILY: "1,2"
         SWIFT_STRICT_CONCURRENCY: complete
         ENABLE_PREVIEWS: YES

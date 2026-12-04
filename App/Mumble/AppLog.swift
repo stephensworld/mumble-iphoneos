@@ -42,6 +42,6 @@ final class AppLog {
         let info = ProcessInfo.processInfo
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
         let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?"
-        return "Mumble Test \(version) (\(build)), \(info.operatingSystemVersionString)"
+        return "Mumble \(version) (\(build)), \(info.operatingSystemVersionString)"
     }
 }
