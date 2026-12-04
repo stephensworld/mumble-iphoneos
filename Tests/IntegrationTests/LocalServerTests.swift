@@ -11,7 +11,8 @@ private final class TestClient: Sendable {
     let transport: OpenSSLProcessTransport
     let connection: ControlConnection
     let session = ServerSession()
-    /// Ereignisse ab Verbindungsbeginn (vor dem Anmelden abonniert).
+    /// Ereignisse ab Verbindungsbeginn. Der Strom endet, sobald die
+    /// Verbindung endet, damit kein Test auf ein ausbleibendes Ereignis wartet.
     let events: AsyncStream<ServerEvent>
     private let pump: Task<Void, Never>
 
@@ -21,11 +22,15 @@ private final class TestClient: Sendable {
         try await connection.start()
         let messages = connection.messages
         let session = self.session
-        events = await session.events()
+        let (events, eventsContinuation) = AsyncStream.makeStream(of: ServerEvent.self)
+        self.events = events
         pump = Task {
             do {
-                for try await message in messages { await session.handle(message) }
+                for try await message in messages {
+                    for event in await session.handle(message) { eventsContinuation.yield(event) }
+                }
             } catch {}
+            eventsContinuation.finish()
         }
         try await connection.authenticate(
             username: username,
@@ -117,12 +122,22 @@ struct LocalServerTests {
         try await server.waitUntilReady()
 
         let client = try await TestClient(port: server.port, username: "SuperUser", password: "falsch")
-        var rejection: MumbleProto_Reject.RejectType?
-        for await event in client.events {
-            if case .rejected(let type, _) = event {
-                rejection = type
-                break
+        // Eigenes Zeitlimit: endet die Verbindung ohne `Reject`, endet auch
+        // der Ereignisstrom; bleibt beides aus, bricht die Uhr ab.
+        let rejection = await withTaskGroup(of: MumbleProto_Reject.RejectType?.self) { group in
+            group.addTask {
+                for await event in client.events {
+                    if case .rejected(let type, _) = event { return type }
+                }
+                return nil
             }
+            group.addTask {
+                try? await Task.sleep(for: .seconds(10))
+                return nil
+            }
+            let first = await group.next()
+            group.cancelAll()
+            return first ?? nil
         }
         #expect(rejection == .wrongUserPw)
         await client.close()
