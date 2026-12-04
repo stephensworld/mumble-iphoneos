@@ -103,6 +103,8 @@ final class AppModel {
     private var audioStart: Task<Void, Never>?
     private var retryTask: Task<Void, Never>?
     private var connectTimeoutTask: Task<Void, Never>?
+    /// Zeitlimit angehalten, solange die Zertifikatsrückfrage offen ist.
+    private var isConnectTimeoutPaused = false
     private var pathMonitor: NetworkPathMonitor?
     /// Netzweg beim Aufbau der aktuellen Verbindung.
     private var connectionPath: NetworkPathSnapshot?
@@ -191,25 +193,30 @@ final class AppModel {
                 retryTask?.cancel()
                 retryTask = nil
             case .scheduleConnectTimeout(let timeout):
-                connectTimeoutTask?.cancel()
-                connectTimeoutTask = Task {
-                    do { try await Task.sleep(for: timeout) } catch { return }
-                    // Wartet die Rückfrage zum Zertifikat, zählt die Zeit nicht.
-                    while self.trustRequest != nil {
-                        do { try await Task.sleep(for: .seconds(1)) } catch { return }
-                    }
-                    self.connectTimeoutTask = nil
-                    self.log.add("Zeitüberschreitung beim Verbinden")
-                    self.perform(self.supervisor.handle(.connectTimedOut))
-                }
+                startConnectTimeout(timeout)
             case .cancelConnectTimeout:
                 connectTimeoutTask?.cancel()
                 connectTimeoutTask = nil
+                isConnectTimeoutPaused = false
             case .finish(let cause):
                 endSession(cause)
             }
         }
         updateReconnectStatus()
+    }
+
+    /// Stellt das Zeitlimit für den Verbindungsaufbau. Während einer
+    /// Rückfrage zum Serverzertifikat ruht es (siehe `requestTrust`).
+    private func startConnectTimeout(_ timeout: Duration) {
+        connectTimeoutTask?.cancel()
+        isConnectTimeoutPaused = false
+        connectTimeoutTask = Task {
+            do { try await Task.sleep(for: timeout) } catch { return }
+            guard !Task.isCancelled else { return }
+            self.connectTimeoutTask = nil
+            self.log.add("Zeitüberschreitung beim Verbinden")
+            self.perform(self.supervisor.handle(.connectTimedOut))
+        }
     }
 
     private func updateReconnectStatus() {
@@ -281,6 +288,7 @@ final class AppModel {
         retryTask = nil
         connectTimeoutTask?.cancel()
         connectTimeoutTask = nil
+        isConnectTimeoutPaused = false
         restoreState = nil
         isAudioSuspended = false
         hardwareButtons.update(enabled: false, title: "", subtitle: nil)
@@ -700,6 +708,12 @@ final class AppModel {
     private func requestTrust(for chain: ServerCertificateChain, previousFingerprint: String?) async -> Bool {
         log.add("Serverzertifikat nicht vom System bestätigt (\(chain.systemTrustError ?? "?")), SHA-256 \(chain.sha256Fingerprint ?? "?")")
         answerTrust(false)
+        // Die Zeit bis zur Entscheidung zählt nicht zum Verbindungsaufbau.
+        if connectTimeoutTask != nil {
+            connectTimeoutTask?.cancel()
+            connectTimeoutTask = nil
+            isConnectTimeoutPaused = true
+        }
         return await withCheckedContinuation { continuation in
             trustContinuation = continuation
             trustRequest = TrustRequest(chain: chain, previousFingerprint: previousFingerprint)
@@ -714,6 +728,13 @@ final class AppModel {
         }
         trustRequest = nil
         continuation?.resume(returning: trusted)
+        // Nach der Entscheidung beginnt das Zeitlimit von vorn.
+        if isConnectTimeoutPaused {
+            isConnectTimeoutPaused = false
+            if case .connecting = supervisor.phase {
+                startConnectTimeout(supervisor.policy.connectTimeout)
+            }
+        }
     }
 
     /// Beendet die Aufgaben der aktuellen Verbindung und trennt den Client.
