@@ -16,6 +16,7 @@ include:
 
 options:
   bundleIdPrefix: de.dl4ste
+  developmentLanguage: de
   deploymentTarget:
     iOS: "17.0"
   createIntermediateGroups: true
