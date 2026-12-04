@@ -68,7 +68,10 @@ let package = Package(
             name: "MumbleCrypto",
             dependencies: [
                 .product(name: "Crypto", package: "swift-crypto", condition: .when(platforms: [.linux])),
-                .product(name: "CryptoExtras", package: "swift-crypto", condition: .when(platforms: [.linux])),
+                // Ohne Plattformbedingung: Xcode übernimmt sie sonst für das
+                // ganze Produkt, und MumbleCredentials linkt auf Apple nicht.
+                // Auf Apple nutzt MumbleCrypto weiterhin CommonCrypto.
+                .product(name: "CryptoExtras", package: "swift-crypto"),
             ]
         ),
         // Opus-Wrapper, Jitterpuffer, Empfang pro Sprecher, Ausgabe über
