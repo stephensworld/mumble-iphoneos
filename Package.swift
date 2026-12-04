@@ -151,6 +151,10 @@ let package = Package(
             name: "MumbleCredentialsTests",
             dependencies: ["MumbleCredentials", "MumbleTransport"]
         ),
+        .testTarget(
+            name: "IntegrationTests",
+            dependencies: ["MumbleKit"]
+        ),
     ],
     swiftLanguageModes: [.v6]
 )
