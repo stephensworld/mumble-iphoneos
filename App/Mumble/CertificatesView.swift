@@ -184,6 +184,11 @@ struct CertificatesView: View {
                 reload()
             case .failure(let error as PKCS12Error) where error == .wrongPassword:
                 errorMessage = "Falsches Passwort."
+            case .failure(PKCS12Error.missingIntegrityCheck):
+                errorMessage = "Die Datei hat keine Integritätsprüfung (MAC) und wird deshalb nicht importiert."
+            case .failure(PKCS12Error.unsupportedIterationCount(let count)):
+                errorMessage = "Die Datei verlangt \(count) Iterationen der Schlüsselableitung; "
+                    + "unterstützt werden höchstens \(PKCS12.supportedIterations.upperBound)."
             case .failure(let error):
                 errorMessage = "Import fehlgeschlagen: \(error)"
             }

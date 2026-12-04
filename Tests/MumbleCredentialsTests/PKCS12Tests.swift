@@ -167,4 +167,56 @@ struct PKCS12Tests {
             _ = try? PKCS12.parse(Data(bytes), password: "pw")
         }
     }
+
+    // MARK: Integritätsprüfung
+
+    /// Entfernt den MAC (drittes Element der PFX).
+    static func withoutMAC(_ data: Data) throws -> Data {
+        let top = try DER.parse(data).children()
+        return Data(DER.sequence([top[0].encoded, top[1].encoded]))
+    }
+
+    @Test func missingMACIsRejectedWithPassword() throws {
+        let stripped = try Self.withoutMAC(try PKCS12.export(Self.material, password: "pw", iterations: 1))
+        #expect(throws: PKCS12Error.missingIntegrityCheck) { try PKCS12.parse(stripped, password: "pw") }
+        #expect(throws: PKCS12Error.missingIntegrityCheck) { try PKCS12.parse(stripped, password: "falsch") }
+    }
+
+    @Test func missingMACIsAcceptedWithEmptyPassword() throws {
+        let stripped = try Self.withoutMAC(try PKCS12.export(Self.material, password: "", iterations: 1))
+        #expect(try PKCS12.parse(stripped, password: "") == Self.material)
+    }
+
+    @Test func truncatedMACIsWrongPassword() throws {
+        let data = try PKCS12.export(Self.material, password: "pw", iterations: 1)
+        let top = try DER.parse(data).children()
+        let macData = try top[2].children()
+        let digestInfo = try macData[0].children()
+        let shortened = DER.sequence([
+            DER.sequence([digestInfo[0].encoded, DER.octetString(Array(try digestInfo[1].octetString().prefix(16)))]),
+            macData[1].encoded, macData[2].encoded,
+        ])
+        let tampered = Data(DER.sequence([top[0].encoded, top[1].encoded, shortened]))
+        #expect(throws: PKCS12Error.wrongPassword) { try PKCS12.parse(tampered, password: "pw") }
+    }
+
+    @Test(.enabled(if: OpenSSL.isAvailable))
+    func opensslNoMACFiles() throws {
+        let files = [
+            "cert.pem": OpenSSL.pem(Self.material.certificate, label: "CERTIFICATE"),
+            "key.pem": OpenSSL.pem(Self.material.privateKey, label: "RSA PRIVATE KEY"),
+        ]
+        for password in ["", "x"] {
+            let (result, out) = try OpenSSL.run(["pkcs12", "-export", "-in", "cert.pem", "-inkey", "key.pem", "-nomac",
+                                                 "-passout", "pass:\(password)", "-out", "out"], files: files)
+            #expect(result.status == 0, "\(result.output)")
+            let data = try #require(out)
+            #expect(try DER.parse(data).children().count == 2)
+            if password.isEmpty {
+                #expect(try PKCS12.parse(data, password: password) == Self.material)
+            } else {
+                #expect(throws: PKCS12Error.missingIntegrityCheck) { try PKCS12.parse(data, password: password) }
+            }
+        }
+    }
 }

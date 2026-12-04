@@ -17,6 +17,8 @@ public enum PKCS12Error: Error, Sendable, Equatable {
     case keyDoesNotMatchCertificate
     /// Nur RSA-Schlüssel werden unterstützt.
     case unsupportedKeyType
+    /// Datei ohne MAC, aber mit Passwort: Integrität nicht prüfbar.
+    case missingIntegrityCheck
     /// Iterationszahl außerhalb von `PKCS12.supportedIterations`.
     case unsupportedIterationCount(Int)
     case malformed
@@ -151,8 +153,15 @@ public enum PKCS12 {
         guard authSafe.type == .pkcs7Data else { throw PKCS12Error.unsupportedAlgorithm(authSafe.type.description) }
         let authenticatedSafe = try octetStringContent(authSafe.content)
 
+        // Ohne MAC wäre weder die Integrität prüfbar noch ein falsches
+        // Passwort sicher erkennbar (das Polster passt zufällig in etwa
+        // 1 von 256 Fällen). Bei leerem Passwort schützt ein MAC ohnehin
+        // nichts, denn jeder kann ihn berechnen; nur dann sind Dateien ohne
+        // MAC (etwa `openssl pkcs12 -nomac`) erlaubt.
         if pfx.count >= 3 {
             try verifyMAC(pfx[2], data: authenticatedSafe, password: password)
+        } else if !password.isEmpty {
+            throw PKCS12Error.missingIntegrityCheck
         }
 
         var keys: [[UInt8]] = []
@@ -257,8 +266,8 @@ public enum PKCS12 {
             return variants.contains { passwordBytes in
                 let key = deriveKey(hash, passwordBytes: passwordBytes, salt: salt, id: 3,
                                     iterations: iterations, count: H.Digest.byteCount)
-                let mac = HMAC<H>.authenticationCode(for: data, using: SymmetricKey(data: key))
-                return Array(mac) == expected
+                // Vergleich in konstanter Zeit.
+                return HMAC<H>.isValidAuthenticationCode(expected, authenticating: data, using: SymmetricKey(data: key))
             }
         }
         let valid: Bool
