@@ -3,39 +3,39 @@
 
 import Foundation
 
-/// Empfänger einer Textnachricht.
+/// Recipient of a text message.
 public enum TextMessageTarget: Sendable, Equatable, Hashable {
-    /// Alle im Kanal.
+    /// Everyone in the channel.
     case channel(UInt32)
-    /// Kanal mit allen Unterkanälen.
+    /// Channel with all subchannels.
     case tree(UInt32)
-    /// Einzelne Benutzer (privat).
+    /// Individual users (private).
     case users([UInt32])
 }
 
-/// Eine Nachricht im Chatverlauf, empfangen oder selbst gesendet.
+/// A message in the chat history, received or sent by oneself.
 public struct ChatMessage: Sendable, Equatable, Identifiable {
     public enum Kind: Sendable, Equatable, Hashable {
         case channel(UInt32)
         case tree(UInt32)
-        /// Privat; `peer` ist der Absender (empfangen) bzw. Empfänger (gesendet).
+        /// Private; `peer` is the sender (received) or recipient (sent).
         case privateMessage(peer: UInt32)
-        /// Vom Server selbst (ohne Absender), etwa Admin-Meldungen.
+        /// From the server itself (without sender), such as admin notices.
         case server
     }
 
     public let id: UUID
     public let date: Date
-    /// Sitzung des Absenders; `nil` beim Server.
+    /// Session of the sender; `nil` for the server.
     public let senderSession: UInt32?
     public let senderName: String
-    /// Klartext für die Anzeige.
+    /// Plain text for display.
     public let text: String
-    /// Ursprünglicher Inhalt (HTML).
+    /// Original content (HTML).
     public let html: String
     public let kind: Kind
     public let isOwn: Bool
-    /// Name des Kanals bzw. Gesprächspartners zum Zeitpunkt der Nachricht.
+    /// Name of the channel or conversation partner at the time of the message.
     public let targetName: String?
 
     public init(id: UUID = UUID(), date: Date = Date(), senderSession: UInt32?, senderName: String,
@@ -51,7 +51,7 @@ public struct ChatMessage: Sendable, Equatable, Identifiable {
         self.targetName = targetName
     }
 
-    /// Empfangene Nachricht; Namen werden aus dem aktuellen Zustand gelesen.
+    /// Received message; names are read from the current state.
     public init(received message: ReceivedTextMessage, state: ServerState, date: Date = Date()) {
         let kind: Kind
         if let sender = message.actor, !message.targetSessions.isEmpty {
@@ -71,7 +71,7 @@ public struct ChatMessage: Sendable, Equatable, Identifiable {
                   kind: kind, isOwn: false, targetName: Self.targetName(of: kind, state: state))
     }
 
-    /// Selbst gesendete Nachricht.
+    /// Message sent by oneself.
     public init(own text: String, html: String, target: TextMessageTarget, state: ServerState, date: Date = Date()) {
         let kind: Kind = switch target {
         case .channel(let id): .channel(id)
@@ -90,8 +90,8 @@ public struct ChatMessage: Sendable, Equatable, Identifiable {
         }
     }
 
-    /// Gehört die Nachricht in den Verlauf dieses Kanals (Kanal oder Baum,
-    /// der ihn enthält)?
+    /// Does the message belong in the history of this channel (channel, or a
+    /// tree that contains it)?
     public func belongs(toChannel channelID: UInt32, in state: ServerState) -> Bool {
         switch kind {
         case .channel(let id): id == channelID
@@ -101,11 +101,11 @@ public struct ChatMessage: Sendable, Equatable, Identifiable {
     }
 }
 
-/// Umwandlung zwischen dem HTML der Mumble-Textnachrichten und Klartext.
+/// Conversion between the HTML of Mumble text messages and plain text.
 public enum TextMessageFormatter {
-    /// Klartext für die Anzeige: Zeilenumbrüche aus `<br>`, `<p>`, `<div>`
-    /// und Listen, Links als „Text (Adresse)“, Bilder als „[Bild]“, übrige
-    /// Tags entfernt, Entitäten aufgelöst.
+    /// Plain text for display: line breaks from `<br>`, `<p>`, `<div>`
+    /// and lists, links as "text (address)", images as "[Image]", other
+    /// tags removed, entities resolved.
     public static func plainText(fromHTML html: String) -> String {
         guard html.contains("<") || html.contains("&") else {
             return html.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -117,7 +117,7 @@ public enum TextMessageFormatter {
         var index = html.startIndex
 
         func appendText(_ text: Substring) {
-            // Leerraum im HTML-Quelltext zählt wie ein Leerzeichen.
+            // Whitespace in the HTML source counts as a single space.
             for character in text {
                 if character.isWhitespace {
                     if let last = output.last, !last.isWhitespace { output.append(" ") }
@@ -191,7 +191,7 @@ public enum TextMessageFormatter {
         let lines = decodeEntities(output)
             .split(separator: "\n", omittingEmptySubsequences: false)
             .map { $0.trimmingCharacters(in: .whitespaces) }
-        // Höchstens eine Leerzeile hintereinander.
+        // At most one empty line in a row.
         var result: [String] = []
         for line in lines where !(line.isEmpty && (result.last?.isEmpty ?? true)) {
             result.append(line)
@@ -200,8 +200,8 @@ public enum TextMessageFormatter {
         return result.joined(separator: "\n")
     }
 
-    /// HTML für den Versand: Sonderzeichen maskiert, Zeilenumbrüche als
-    /// `<br />` (wie der Desktop-Client Klartext verschickt).
+    /// HTML for sending: special characters escaped, line breaks as
+    /// `<br />` (the way the desktop client sends plain text).
     public static func html(fromPlainText text: String) -> String {
         var result = ""
         for character in text.trimmingCharacters(in: .whitespacesAndNewlines) {
@@ -223,7 +223,7 @@ public enum TextMessageFormatter {
         "euro": "€", "copy": "©", "reg": "®", "deg": "°", "hellip": "…", "ndash": "–", "mdash": "—",
     ]
 
-    /// Löst benannte und numerische Entitäten auf; unbekannte bleiben stehen.
+    /// Resolves named and numeric entities; unknown ones are left as they are.
     public static func decodeEntities(_ text: String) -> String {
         guard text.contains("&") else { return text }
         var result = ""
@@ -254,7 +254,7 @@ public enum TextMessageFormatter {
         return result
     }
 
-    /// Ein Tag mit Namen und Attributen (einfaches Lesen, ohne Prüfung).
+    /// A tag with name and attributes (simple reading, without validation).
     private struct Tag {
         let name: String
         let isClosing: Bool

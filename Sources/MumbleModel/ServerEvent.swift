@@ -4,9 +4,9 @@
 import MumbleProto
 import MumbleProtocol
 
-/// Eine empfangene Textnachricht.
+/// A received text message.
 public struct ReceivedTextMessage: Sendable, Equatable {
-    /// Sitzung des Absenders; `nil` bei Nachrichten des Servers.
+    /// Session of the sender; `nil` for messages from the server.
     public var actor: UInt32?
     public var targetSessions: [UInt32]
     public var targetChannels: [UInt32]
@@ -14,7 +14,7 @@ public struct ReceivedTextMessage: Sendable, Equatable {
     public var message: String
 }
 
-/// Änderung am Server-Zustand, ausgelöst durch eine Control-Nachricht.
+/// Change of the server state, triggered by a control message.
 public enum ServerEvent: Sendable, Equatable {
     case serverVersion(MumbleVersion, release: String?)
     case rejected(MumbleProto_Reject.RejectType?, reason: String?)
@@ -32,10 +32,10 @@ public enum ServerEvent: Sendable, Equatable {
     case userChanged(UInt32)
     case userMoved(UInt32, from: UInt32, to: UInt32, actor: UInt32?)
     case userLeft(UInt32, actor: UInt32?, reason: String?, banned: Bool)
-    /// Der eigene Benutzer wurde entfernt (gekickt oder gebannt).
+    /// The own user was removed (kicked or banned).
     case ownUserRemoved(actor: UInt32?, reason: String?, banned: Bool)
 
-    /// Beginn oder Ende einer Übertragung eines Benutzers.
+    /// Start or end of a transmission of a user.
     case talkingChanged(UInt32, isTalking: Bool)
 
     case textMessage(ReceivedTextMessage)

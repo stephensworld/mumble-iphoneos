@@ -1,13 +1,13 @@
 // Copyright (C) 2026 Stephan Eichmeier, DL4STE
 // SPDX-License-Identifier: BSD-3-Clause
 
-/// Transport ohne Netz: was der Client sendet, landet in `outgoing`; was der
-/// Server schicken soll, wird mit `deliver(_:)` eingespeist.
+/// Transport without a network: what the client sends ends up in `outgoing`;
+/// what the server should send is fed in with `deliver(_:)`.
 ///
-/// Für Unit-Tests und SwiftUI-Vorschauen.
+/// For unit tests and SwiftUI previews.
 public actor InMemoryTransport: ByteStreamTransport {
     public nonisolated let incoming: AsyncThrowingStream<[UInt8], any Error>
-    /// Alle vom Client gesendeten Bytes in Sendereihenfolge.
+    /// All bytes sent by the client, in sending order.
     public nonisolated let outgoing: AsyncStream<[UInt8]>
 
     private let incomingContinuation: AsyncThrowingStream<[UInt8], any Error>.Continuation
@@ -16,7 +16,7 @@ public actor InMemoryTransport: ByteStreamTransport {
 
     public private(set) var isConnected = false
     public private(set) var isClosed = false
-    /// Alle bisher gesendeten Bytes, aneinandergehängt.
+    /// All bytes sent so far, concatenated.
     public private(set) var sentBytes: [UInt8] = []
 
     public init(failConnectWith error: (any Error)? = nil) {
@@ -46,14 +46,14 @@ public actor InMemoryTransport: ByteStreamTransport {
         outgoingContinuation.finish()
     }
 
-    // MARK: Serverseite
+    // MARK: Server side
 
-    /// Speist Bytes ein, als kämen sie vom Server.
+    /// Feeds in bytes as if they came from the server.
     public func deliver(_ bytes: [UInt8]) {
         incomingContinuation.yield(bytes)
     }
 
-    /// Beendet den Empfangsstrom, optional mit Fehler (Verbindungsabbruch).
+    /// Ends the receive stream, optionally with an error (connection abort).
     public func finish(throwing error: (any Error)? = nil) {
         incomingContinuation.finish(throwing: error)
     }

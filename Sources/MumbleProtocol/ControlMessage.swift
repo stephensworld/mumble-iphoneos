@@ -4,18 +4,18 @@
 import MumbleProto
 import SwiftProtobuf
 
-/// Fehler beim Umwandeln zwischen Rahmen und Nachricht.
+/// Error while converting between frame and message.
 public enum ControlMessageError: Error, Sendable {
-    /// Die Protobuf-Nutzlast ließ sich nicht dekodieren.
+    /// The protobuf payload could not be decoded.
     case malformedPayload(type: MessageType, underlying: any Error)
-    /// Die Nachricht ließ sich nicht serialisieren (z. B. Pflichtfeld fehlt).
+    /// The message could not be serialized (e.g. a required field is missing).
     case serializationFailed(type: MessageType, underlying: any Error)
 }
 
-/// Alle Nachrichten des TCP-Control-Kanals.
+/// All messages of the TCP control channel.
 ///
-/// `UDPTunnel` trägt kein Protobuf, sondern ein rohes Sprachpaket im
-/// UDP-Format; deshalb liegt dort nur die Byte-Folge.
+/// `UDPTunnel` carries no protobuf but a raw voice packet in UDP format;
+/// that is why it only holds the bytes.
 public enum ControlMessage: Sendable {
     case version(MumbleProto_Version)
     case udpTunnel([UInt8])
@@ -44,10 +44,10 @@ public enum ControlMessage: Sendable {
     case serverConfig(MumbleProto_ServerConfig)
     case suggestConfig(MumbleProto_SuggestConfig)
     case pluginDataTransmission(MumbleProto_PluginDataTransmission)
-    /// Nachricht eines Typs, den dieser Client nicht kennt.
+    /// Message of a type this client does not know.
     case unknown(rawType: UInt16, payload: [UInt8])
 
-    /// Typkennung für den Header; `nil` nur bei `.unknown` mit fremder Kennung.
+    /// Type identifier for the header; `nil` only for `.unknown` with a foreign identifier.
     public var type: MessageType? {
         switch self {
         case .version: .version
@@ -81,7 +81,7 @@ public enum ControlMessage: Sendable {
         }
     }
 
-    /// Dekodiert einen empfangenen Rahmen.
+    /// Decodes a received frame.
     public init(frame: ControlFrame) throws(ControlMessageError) {
         guard let type = frame.type else {
             self = .unknown(rawType: frame.rawType, payload: frame.payload)
@@ -123,7 +123,7 @@ public enum ControlMessage: Sendable {
         }
     }
 
-    /// Serialisiert die Nachricht zu einem Rahmen.
+    /// Serializes the message into a frame.
     public func frame() throws(ControlMessageError) -> ControlFrame {
         let type: MessageType
         let payload: [UInt8]
@@ -165,14 +165,14 @@ public enum ControlMessage: Sendable {
         return ControlFrame(type: type, payload: payload)
     }
 
-    /// Serialisiert die Nachricht direkt in Bytes für die Leitung.
+    /// Serializes the message directly into bytes for the wire.
     public func encoded() throws(ControlMessageError) -> [UInt8] {
         try frame().encoded()
     }
 
     private static func decode<M: SwiftProtobuf.Message>(_ bytes: [UInt8]) throws -> M {
-        // Pflichtfelder (proto2) nicht erzwingen: ein Server, der ein Feld
-        // weglässt, soll nicht die Verbindung kosten.
+        // Do not enforce required fields (proto2): a server that omits a field
+        // should not cost the connection.
         try M(serializedBytes: bytes, partial: true)
     }
 }

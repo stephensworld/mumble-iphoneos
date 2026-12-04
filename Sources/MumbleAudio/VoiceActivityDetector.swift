@@ -3,9 +3,9 @@
 
 import Foundation
 
-/// Pegel eines Frames in dBFS (Effektivwert, 0 dB = Vollaussteuerung).
+/// Level of a frame in dBFS (RMS, 0 dB = full scale).
 public enum AudioLevel {
-    /// Untergrenze für Stille, damit kein -∞ entsteht.
+    /// Lower bound for silence, so that no -∞ results.
     public static let floor: Float = -96
 
     public static func dbfs<C: Collection>(of samples: C) -> Float where C.Element == Float {
@@ -18,21 +18,21 @@ public enum AudioLevel {
     }
 }
 
-/// Einfache Sprachaktivierung über Pegel und Abstand zum Grundrauschen.
+/// Simple voice activation based on level and distance to the noise floor.
 ///
-/// Ein Frame gilt als Sprache, wenn sein Pegel über `threshold` liegt und
-/// zugleich mindestens `minimumSNR` über dem geschätzten Grundrauschen.
-/// Nach dem letzten Sprach-Frame bleibt die Erkennung `holdFrames` lang
-/// aktiv, damit Wortpausen die Übertragung nicht zerhacken. Das
-/// Grundrauschen folgt leiseren Pegeln schnell und lauteren nur langsam,
-/// solange keine Sprache erkannt ist.
+/// A frame counts as speech if its level is above `threshold` and at the
+/// same time at least `minimumSNR` above the estimated noise floor.
+/// After the last speech frame, detection stays active for `holdFrames`
+/// so that pauses between words do not chop up the transmission. The
+/// noise floor follows lower levels quickly and higher ones only slowly,
+/// as long as no speech is detected.
 public struct VoiceActivityDetector: Sendable {
     public struct Configuration: Sendable, Equatable {
-        /// Mindestpegel in dBFS.
+        /// Minimum level in dBFS.
         public var threshold: Float
-        /// Mindestabstand zum Grundrauschen in dB; 0 schaltet die Prüfung ab.
+        /// Minimum distance to the noise floor in dB; 0 disables the check.
         public var minimumSNR: Float
-        /// Haltezeit in 10-ms-Frames.
+        /// Hold time in 10 ms frames.
         public var holdFrames: Int
 
         public init(threshold: Float = -40, minimumSNR: Float = 10, holdFrames: Int = 30) {
@@ -43,9 +43,9 @@ public struct VoiceActivityDetector: Sendable {
     }
 
     public var configuration: Configuration
-    /// Geschätztes Grundrauschen in dBFS.
+    /// Estimated noise floor in dBFS.
     public private(set) var noiseFloor: Float
-    /// Pegel des letzten Frames in dBFS.
+    /// Level of the last frame in dBFS.
     public private(set) var level: Float = AudioLevel.floor
     public private(set) var isSpeech = false
     private var holdRemaining = 0
@@ -55,13 +55,13 @@ public struct VoiceActivityDetector: Sendable {
         noiseFloor = configuration.threshold - configuration.minimumSNR
     }
 
-    /// Bewertet einen Frame und liefert, ob gesendet werden soll.
+    /// Evaluates a frame and returns whether to transmit.
     @discardableResult
     public mutating func process<C: Collection>(_ frame: C) -> Bool where C.Element == Float {
         process(level: AudioLevel.dbfs(of: frame))
     }
 
-    /// Bewertet einen Frame mit bereits bekanntem Pegel.
+    /// Evaluates a frame with an already known level.
     @discardableResult
     public mutating func process(level: Float) -> Bool {
         self.level = level
@@ -79,10 +79,10 @@ public struct VoiceActivityDetector: Sendable {
             isSpeech = false
         }
 
-        // Grundrauschen nachführen: abwärts schnell (≈ 100 ms), aufwärts
-        // langsam (≈ 5 s), während Sprache sehr langsam (≈ 20 s), damit ein
-        // gleichbleibend lautes Geräusch die Übertragung nicht dauerhaft
-        // offen hält.
+        // Track the noise floor: downwards quickly (≈ 100 ms), upwards
+        // slowly (≈ 5 s), during speech very slowly (≈ 20 s), so that a
+        // constantly loud noise does not keep the transmission open
+        // permanently.
         let rate: Float = level < noiseFloor ? 0.1 : (voiced ? 0.0005 : 0.002)
         noiseFloor += (level - noiseFloor) * rate
         return isSpeech

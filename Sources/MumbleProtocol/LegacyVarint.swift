@@ -1,22 +1,22 @@
 // Copyright (C) 2026 Stephan Eichmeier, DL4STE
-// Copyright The Mumble Developers (Kodierung nach PacketDataStream.h)
+// Copyright The Mumble Developers (encoding after PacketDataStream.h)
 // SPDX-License-Identifier: BSD-3-Clause
 
-/// Variable Ganzzahlkodierung des alten UDP-Formats (`PacketDataStream` im
-/// Desktop-Client). Nicht zu verwechseln mit Protobuf-Varints: die Länge
-/// steht in den höchsten Bits des ersten Bytes, die Bytes folgen in
-/// Big-Endian-Reihenfolge.
+/// Variable-length integer encoding of the legacy UDP format (`PacketDataStream`
+/// in the desktop client). Not to be confused with protobuf varints: the
+/// length is in the highest bits of the first byte, and the bytes follow in
+/// big-endian order.
 ///
-/// | erstes Byte | Bedeutung |
+/// | first byte | meaning |
 /// |---|---|
-/// | `0xxxxxxx` | 7 Bit |
-/// | `10xxxxxx` + 1 Byte | 14 Bit |
-/// | `110xxxxx` + 2 Byte | 21 Bit |
-/// | `1110xxxx` + 3 Byte | 28 Bit |
-/// | `111100__` + 4 Byte | 32 Bit |
-/// | `111101__` + 8 Byte | 64 Bit |
-/// | `111110__` + Varint | negativer Wert (bitweise invertiert) |
-/// | `111111xx` | -1 bis -4 |
+/// | `0xxxxxxx` | 7 bits |
+/// | `10xxxxxx` + 1 byte | 14 bits |
+/// | `110xxxxx` + 2 bytes | 21 bits |
+/// | `1110xxxx` + 3 bytes | 28 bits |
+/// | `111100__` + 4 bytes | 32 bits |
+/// | `111101__` + 8 bytes | 64 bits |
+/// | `111110__` + varint | negative value (bitwise inverted) |
+/// | `111111xx` | -1 to -4 |
 public enum LegacyVarint {
     public static func encode(_ value: UInt64, into buffer: inout [UInt8]) {
         var i = value
@@ -62,11 +62,11 @@ public enum LegacyVarint {
     }
 }
 
-/// Lesecursor über ein Paket im alten Format.
+/// Read cursor over a packet in the legacy format.
 public struct LegacyPacketReader {
     public let bytes: [UInt8]
     public private(set) var offset: Int
-    /// `false`, sobald über das Ende hinaus gelesen wurde.
+    /// `false` as soon as something was read past the end.
     public private(set) var isValid = true
 
     public init(_ bytes: [UInt8], offset: Int = 0) {
@@ -132,7 +132,7 @@ public struct LegacyPacketReader {
         return result
     }
 
-    /// Liest `count` Bytes; bei zu kurzem Paket den Rest und markiert ungültig.
+    /// Reads `count` bytes; for a packet that is too short, the rest, and marks it invalid.
     public mutating func read(count: Int) -> [UInt8] {
         let available = min(count, remaining)
         if available < count { isValid = false }
@@ -140,7 +140,7 @@ public struct LegacyPacketReader {
         return Array(bytes[offset..<(offset + available)])
     }
 
-    /// 32-Bit-Gleitkommazahl in Little-Endian (wie `PacketDataStream`).
+    /// 32-bit floating point number in little endian (like `PacketDataStream`).
     public mutating func readFloat() -> Float {
         let raw = read(count: 4)
         guard raw.count == 4 else { return 0 }

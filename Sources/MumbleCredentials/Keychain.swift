@@ -6,7 +6,7 @@ import Foundation
 import MumbleTransport
 import Security
 
-/// Fehler einer Schlüsselbund-Funktion mit dem Statuscode des Systems.
+/// Error of a keychain function with the status code of the system.
 public struct KeychainError: Error, Sendable, Equatable, CustomStringConvertible {
     public let status: OSStatus
 
@@ -19,12 +19,12 @@ public struct KeychainError: Error, Sendable, Equatable, CustomStringConvertible
     }
 }
 
-/// Eine Client-Identität (Zertifikat und privater Schlüssel) im Schlüsselbund.
+/// A client identity (certificate and private key) in the keychain.
 public struct StoredIdentity: Sendable, Identifiable, Equatable {
     public let info: CertificateInfo
     public let identity: TLSClientIdentity
 
-    /// SHA-1 des Zertifikats, hexadezimal in Kleinbuchstaben.
+    /// SHA-1 of the certificate, hexadecimal in lowercase.
     public var id: String { info.hashIdentifier }
 
     public static func == (lhs: StoredIdentity, rhs: StoredIdentity) -> Bool {
@@ -32,17 +32,17 @@ public struct StoredIdentity: Sendable, Identifiable, Equatable {
     }
 }
 
-/// Client-Identitäten im Schlüsselbund der App: auflisten, erzeugen,
-/// importieren, exportieren, löschen.
+/// Client identities in the app's keychain: list, generate,
+/// import, export, delete.
 ///
-/// Schlüssel und Zertifikat werden als getrennte Einträge abgelegt; das
-/// System führt sie über den Hash des öffentlichen Schlüssels zu einer
-/// `SecIdentity` zusammen. Die Einträge sind nach dem ersten Entsperren
-/// lesbar (für Verbindungen im Hintergrund) und verlassen das Gerät nicht.
+/// Key and certificate are stored as separate items; the system combines
+/// them into a `SecIdentity` via the hash of the public key. The items are
+/// readable after the first unlock (for connections in the background) and
+/// do not leave the device.
 public enum IdentityKeychain {
     private static var accessibility: CFString { kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly }
 
-    /// Alle Identitäten, nach Name sortiert.
+    /// All identities, sorted by name.
     public static func all() throws -> [StoredIdentity] {
         let query: [String: Any] = [
             kSecClass as String: kSecClassIdentity,
@@ -64,17 +64,17 @@ public enum IdentityKeychain {
         }
     }
 
-    /// Identität mit diesem SHA-1-Hash (Trennzeichen und Schreibweise egal).
+    /// Identity with this SHA-1 hash (separators and case do not matter).
     public static func identity(hash: String) throws -> StoredIdentity? {
         try all().first { CertificateFingerprint.matches($0.info.sha1Fingerprint, hash) }
     }
 
-    /// Erzeugt ein neues selbstsigniertes Zertifikat und legt es ab.
+    /// Generates a new self-signed certificate and stores it.
     public static func generate(commonName: String, email: String? = nil) throws -> StoredIdentity {
         try add(try ClientIdentityMaterial.generate(commonName: commonName, email: email))
     }
 
-    /// Legt Zertifikat und Schlüssel ab. Schon vorhandene Einträge bleiben.
+    /// Stores certificate and key. Existing items are kept.
     @discardableResult
     public static func add(_ material: ClientIdentityMaterial, label: String? = nil) throws -> StoredIdentity {
         let info = try material.info()
@@ -116,10 +116,10 @@ public enum IdentityKeychain {
         return stored
     }
 
-    /// Importiert eine PKCS#12-Datei (etwa aus dem Desktop-Client).
+    /// Imports a PKCS#12 file (e.g. from the desktop client).
     ///
-    /// Aktuelle Dateien (PBES2 mit AES, wie OpenSSL 3 sie schreibt) liest
-    /// `PKCS12` selbst; ältere Verfahren (3DES, RC2) übernimmt das System.
+    /// Current files (PBES2 with AES, as OpenSSL 3 writes them) are read by
+    /// `PKCS12` itself; older schemes (3DES, RC2) are handled by the system.
     @discardableResult
     public static func importPKCS12(_ data: Data, password: String) throws -> StoredIdentity {
         do {
@@ -129,13 +129,13 @@ public enum IdentityKeychain {
         }
     }
 
-    /// Exportiert eine Identität als passwortgeschützte PKCS#12-Datei.
+    /// Exports an identity as a password-protected PKCS#12 file.
     public static func exportPKCS12(_ stored: StoredIdentity, password: String) throws -> Data {
         try PKCS12.export(try material(of: stored.identity.identity), password: password,
                           friendlyName: stored.info.displayName)
     }
 
-    /// Entfernt Zertifikat und Schlüssel.
+    /// Removes certificate and key.
     public static func delete(_ stored: StoredIdentity) throws {
         let identity = stored.identity.identity
         var certificate: SecCertificate?
@@ -149,7 +149,7 @@ public enum IdentityKeychain {
         deleteItem(kSecClassKey, key)
     }
 
-    // MARK: Intern
+    // MARK: Internal
 
     private static func stored(_ identity: SecIdentity) -> StoredIdentity? {
         var certificate: SecCertificate?
@@ -158,7 +158,7 @@ public enum IdentityKeychain {
         return StoredIdentity(info: info, identity: TLSClientIdentity(identity))
     }
 
-    /// Zertifikat und Schlüssel einer Identität als Bytes.
+    /// Certificate and key of an identity as bytes.
     private static func material(of identity: SecIdentity) throws -> ClientIdentityMaterial {
         var certificate: SecCertificate?
         var key: SecKey?
@@ -173,7 +173,7 @@ public enum IdentityKeychain {
         return ClientIdentityMaterial(certificate: SecCertificateCopyData(certificate) as Data, privateKey: keyData)
     }
 
-    /// PKCS#12 über das System lesen (für ältere Verschlüsselungsverfahren).
+    /// Read PKCS#12 via the system (for older encryption schemes).
     private static func systemImport(_ data: Data, password: String) throws -> ClientIdentityMaterial {
         var items: CFArray?
         let options = [kSecImportExportPassphrase as String: password] as CFDictionary
@@ -199,7 +199,7 @@ public enum IdentityKeychain {
     }
 }
 
-/// Passwörter (etwa Serverpasswörter der Favoriten) im Schlüsselbund.
+/// Passwords (such as server passwords of the favorites) in the keychain.
 public struct KeychainPasswordStore: Sendable {
     public let service: String
 
@@ -221,7 +221,7 @@ public struct KeychainPasswordStore: Sendable {
         return String(data: data, encoding: .utf8)
     }
 
-    /// Setzt oder löscht (`nil` oder leer) das Passwort.
+    /// Sets or deletes (`nil` or empty) the password.
     public func setPassword(_ password: String?, for account: String) throws {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,

@@ -5,37 +5,37 @@ import Foundation
 import MumbleProto
 import MumbleProtocol
 
-/// Vollständiger Zustand einer Serververbindung als Wertetyp.
+/// Complete state of a server connection as a value type.
 ///
-/// `apply(_:)` verarbeitet eine Control-Nachricht und liefert die daraus
-/// folgenden Ereignisse. Die Logik folgt dem Desktop-Client und MumbleKit:
-/// Kanäle und Benutzer werden beim ersten Auftauchen angelegt, spätere
-/// Nachrichten ändern nur die gesetzten Felder.
+/// `apply(_:)` processes a control message and returns the resulting
+/// events. The logic follows the desktop client and MumbleKit:
+/// channels and users are created when they first appear, later
+/// messages only change the fields that are set.
 public struct ServerState: Sendable, Equatable {
     public private(set) var channels: [UInt32: Channel] = [:]
     public private(set) var users: [UInt32: User] = [:]
-    /// Eigene Sitzung, bekannt ab `ServerSync`.
+    /// Own session, known from `ServerSync` on.
     public private(set) var ownSession: UInt32?
-    /// `true`, sobald `ServerSync` eingetroffen ist.
+    /// `true` as soon as `ServerSync` has arrived.
     public private(set) var isSynchronized = false
     public private(set) var serverVersion: MumbleVersion?
     public private(set) var configuration = ServerConfiguration()
 
     public init() {}
 
-    // MARK: - Abfragen
+    // MARK: - Queries
 
     public var rootChannel: Channel? { channels[Channel.rootID] }
     public var ownUser: User? { ownSession.flatMap { users[$0] } }
 
-    /// Unterkanäle in Anzeigereihenfolge: Position, dann Name.
+    /// Subchannels in display order: position, then name.
     public func children(of channelID: UInt32) -> [Channel] {
         channels.values
             .filter { $0.parentID == channelID && $0.id != channelID }
             .sorted(by: Self.channelOrder)
     }
 
-    /// Benutzer in einem Kanal, nach Namen sortiert.
+    /// Users in a channel, sorted by name.
     public func users(in channelID: UInt32) -> [User] {
         users.values
             .filter { $0.channelID == channelID }
@@ -45,7 +45,7 @@ public struct ServerState: Sendable, Equatable {
             }
     }
 
-    /// Kanalnamen von der Wurzel bis zum Kanal.
+    /// Channel names from the root down to the channel.
     public func path(to channelID: UInt32) -> [Channel] {
         var result: [Channel] = []
         var current = channels[channelID]
@@ -57,7 +57,7 @@ public struct ServerState: Sendable, Equatable {
         return result.reversed()
     }
 
-    /// Prüft, ob `candidate` im Teilbaum unter `ancestor` liegt (inklusive).
+    /// Checks whether `candidate` lies in the subtree below `ancestor` (inclusive).
     public func isDescendant(_ candidate: UInt32, of ancestor: UInt32) -> Bool {
         var current: UInt32? = candidate
         var seen: Set<UInt32> = []
@@ -68,7 +68,7 @@ public struct ServerState: Sendable, Equatable {
         return false
     }
 
-    /// Kanalbaum ab `channelID` für die Anzeige.
+    /// Channel tree from `channelID` for display.
     public func tree(from channelID: UInt32 = Channel.rootID) -> ChannelNode? {
         tree(from: channelID, visited: [])
     }
@@ -90,9 +90,9 @@ public struct ServerState: Sendable, Equatable {
         return lhs.id < rhs.id
     }
 
-    // MARK: - Sprechstatus
+    // MARK: - Talking state
 
-    /// Setzt den Sprechstatus eines Benutzers (aus dem Sprachkanal).
+    /// Sets the talking state of a user (from the voice channel).
     @discardableResult
     public mutating func setTalking(_ session: UInt32, _ isTalking: Bool, context: UInt32 = 0) -> [ServerEvent] {
         guard var user = users[session] else { return [] }
@@ -103,15 +103,15 @@ public struct ServerState: Sendable, Equatable {
         return changed ? [.talkingChanged(session, isTalking: isTalking)] : []
     }
 
-    /// Benutzer, die gerade sprechen.
+    /// Users who are currently talking.
     public var talkingUsers: [User] {
         users.values.filter(\.isTalking).sorted { $0.session < $1.session }
     }
 
-    // MARK: - Nachrichten anwenden
+    // MARK: - Applying messages
 
-    /// Wendet eine Control-Nachricht an. Nachrichten ohne Einfluss auf den
-    /// Zustand liefern eine leere Liste.
+    /// Applies a control message. Messages without influence on the state
+    /// return an empty list.
     @discardableResult
     public mutating func apply(_ message: ControlMessage) -> [ServerEvent] {
         switch message {
@@ -145,7 +145,7 @@ public struct ServerState: Sendable, Equatable {
         }
     }
 
-    /// Wendet mehrere Nachrichten nacheinander an.
+    /// Applies several messages one after another.
     @discardableResult
     public mutating func apply<S: Sequence>(_ messages: S) -> [ServerEvent] where S.Element == ControlMessage {
         messages.flatMap { apply($0) }
@@ -184,7 +184,7 @@ public struct ServerState: Sendable, Equatable {
         return [.serverConfigChanged]
     }
 
-    // MARK: Kanäle
+    // MARK: Channels
 
     private mutating func applyChannelState(_ m: MumbleProto_ChannelState) -> [ServerEvent] {
         guard m.hasChannelID else { return [] }
@@ -192,12 +192,12 @@ public struct ServerState: Sendable, Equatable {
         var events: [ServerEvent] = []
 
         if channels[id] == nil {
-            // Neue Kanäle brauchen einen Elternkanal, nur die Wurzel nicht.
+            // New channels need a parent channel, except the root.
             guard id == Channel.rootID || m.hasParent else { return [] }
             channels[id] = Channel(id: id, parentID: id == Channel.rootID ? nil : m.parent)
             events.append(.channelAdded(id))
         } else if m.hasParent, id != Channel.rootID, channels[id]?.parentID != m.parent {
-            // Verschieben, aber keine Zyklen zulassen.
+            // Move, but do not allow cycles.
             if m.parent != id && !isDescendant(m.parent, of: id) {
                 let old = channels[id]?.parentID
                 channels[id]?.parentID = m.parent
@@ -227,8 +227,8 @@ public struct ServerState: Sendable, Equatable {
             events.append(.channelChanged(id))
         }
 
-        // Verknüpfungen; eine leere `links`-Liste ist von "nicht gesetzt" nicht
-        // zu unterscheiden und wird daher wie im Desktop-Client ignoriert.
+        // Links; an empty `links` list cannot be told apart from "not set" and
+        // is therefore ignored, as in the desktop client.
         var linksChanged = false
         if !m.links.isEmpty {
             for other in channels[id]?.links ?? [] { unlink(id, other) }
@@ -256,12 +256,12 @@ public struct ServerState: Sendable, Equatable {
     private mutating func removeChannel(_ id: UInt32) -> [ServerEvent] {
         guard let channel = channels[id], id != Channel.rootID else { return [] }
         var events: [ServerEvent] = []
-        // Unterkanäle zuerst entfernen (der Server schickt sie normalerweise
-        // selbst vorher, das hier ist nur Absicherung).
+        // Remove subchannels first (the server normally sends them itself
+        // beforehand; this is only a safeguard).
         for child in children(of: id) {
             events += removeChannel(child.id)
         }
-        // Verbliebene Benutzer in den Elternkanal setzen.
+        // Move remaining users to the parent channel.
         let fallback = channel.parentID ?? Channel.rootID
         for user in users.values where user.channelID == id {
             users[user.session]?.channelID = fallback
@@ -287,7 +287,7 @@ public struct ServerState: Sendable, Equatable {
         return events
     }
 
-    // MARK: Benutzer
+    // MARK: Users
 
     private mutating func applyUserState(_ m: MumbleProto_UserState) -> [ServerEvent] {
         guard m.hasSession else { return [] }
@@ -295,7 +295,7 @@ public struct ServerState: Sendable, Equatable {
         var events: [ServerEvent] = []
 
         if users[session] == nil {
-            // Wie im Desktop-Client: unbekannte Sitzung nur mit Namen anlegen.
+            // As in the desktop client: create an unknown session with a name only.
             guard m.hasName else { return [] }
             users[session] = User(session: session, name: m.name,
                                   channelID: m.hasChannelID ? m.channelID : Channel.rootID)
@@ -367,14 +367,14 @@ public struct ServerState: Sendable, Equatable {
     }
 }
 
-/// Knoten des Kanalbaums für die Anzeige.
+/// Node of the channel tree for display.
 public struct ChannelNode: Sendable, Equatable, Identifiable {
     public var channel: Channel
     public var users: [User]
     public var children: [ChannelNode]
     public var id: UInt32 { channel.id }
 
-    /// Alle Benutzer im Teilbaum.
+    /// All users in the subtree.
     public var totalUserCount: Int {
         users.count + children.reduce(0) { $0 + $1.totalUserCount }
     }

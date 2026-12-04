@@ -1,24 +1,24 @@
 // Copyright (C) 2026 Stephan Eichmeier, DL4STE
 // SPDX-License-Identifier: BSD-3-Clause
 
-/// Sprechtaste aus mehreren Quellen. Gesendet wird, solange mindestens
-/// eine Quelle aktiv ist.
+/// Push-to-talk from several sources. Transmitting continues as long as at
+/// least one source is active.
 ///
-/// - Gehaltene Quellen (`screen`, `system`) melden Drücken und Loslassen.
-/// - Rastende Quellen (`headset`, `shortcut`) schalten um, weil eine
-///   Headset-Taste oder ein Kurzbefehl kein Halten kennt. Für sie gilt
-///   `timeLimit`: Danach endet die Übertragung von selbst, damit ein
-///   vergessenes Umschalten (etwa an einem Funk-Gateway) nicht dauerhaft
-///   sendet.
+/// - Held sources (`screen`, `system`) report press and release.
+/// - Latching sources (`headset`, `shortcut`) toggle, because a headset
+///   button or a shortcut cannot be held. `timeLimit` applies to them:
+///   after it, the transmission ends by itself, so that a forgotten
+///   toggle (e.g. on a radio gateway) does not transmit
+///   permanently.
 public struct PushToTalkLatch: Sendable, Equatable {
     public enum Source: String, Sendable, CaseIterable {
-        /// Knopf auf dem Bildschirm (halten).
+        /// Button on the screen (hold).
         case screen
-        /// Taste am Headset oder an der Kopfhörer-Fernbedienung.
+        /// Button on the headset or on the headphone remote.
         case headset
-        /// Kurzbefehl, Siri oder Aktionstaste.
+        /// Shortcut, Siri or Action button.
         case shortcut
-        /// Systemknopf des Push-to-Talk-Frameworks.
+        /// System button of the Push to Talk framework.
         case system
 
         public var isLatching: Bool {
@@ -30,7 +30,7 @@ public struct PushToTalkLatch: Sendable, Equatable {
     }
 
     public private(set) var activeSources: Set<Source> = []
-    /// Höchstdauer für rastende Quellen; `nil` ohne Grenze.
+    /// Maximum duration for latching sources; `nil` without a limit.
     public var timeLimit: Duration?
     private var latchedSince: ContinuousClock.Instant?
 
@@ -40,14 +40,14 @@ public struct PushToTalkLatch: Sendable, Equatable {
 
     public var isActive: Bool { !activeSources.isEmpty }
 
-    /// Zeitpunkt, zu dem rastende Quellen enden (`nil`: keine aktiv oder
-    /// keine Grenze).
+    /// Time at which latching sources end (`nil`: none active or
+    /// no limit).
     public var deadline: ContinuousClock.Instant? {
         guard let timeLimit, let latchedSince else { return nil }
         return latchedSince + timeLimit
     }
 
-    /// Quelle aktiv. Liefert `true`, wenn sich `isActive` geändert hat.
+    /// Source active. Returns `true` if `isActive` changed.
     @discardableResult
     public mutating func press(_ source: Source, at now: ContinuousClock.Instant = .now) -> Bool {
         let was = isActive
@@ -56,7 +56,7 @@ public struct PushToTalkLatch: Sendable, Equatable {
         return was != isActive
     }
 
-    /// Quelle losgelassen.
+    /// Source released.
     @discardableResult
     public mutating func release(_ source: Source) -> Bool {
         let was = isActive
@@ -65,8 +65,8 @@ public struct PushToTalkLatch: Sendable, Equatable {
         return was != isActive
     }
 
-    /// Umschalten: Ist eine rastende Quelle oder `source` selbst aktiv,
-    /// enden alle rastenden Quellen und `source`; sonst wird `source` aktiv.
+    /// Toggle: if a latching source or `source` itself is active, all
+    /// latching sources and `source` end; otherwise `source` becomes active.
     @discardableResult
     public mutating func toggle(_ source: Source, at now: ContinuousClock.Instant = .now) -> Bool {
         if activeSources.contains(source) || activeSources.contains(where: \.isLatching) {
@@ -78,7 +78,7 @@ public struct PushToTalkLatch: Sendable, Equatable {
         return press(source, at: now)
     }
 
-    /// Alles beenden (Unterbrechung, Trennung, anderer Sendemodus).
+    /// End everything (interruption, disconnect, other transmit mode).
     @discardableResult
     public mutating func releaseAll() -> Bool {
         let was = isActive
@@ -87,8 +87,8 @@ public struct PushToTalkLatch: Sendable, Equatable {
         return was
     }
 
-    /// Beendet rastende Quellen, wenn `timeLimit` abgelaufen ist. Liefert
-    /// `true`, wenn dabei etwas beendet wurde.
+    /// Ends latching sources when `timeLimit` has expired. Returns
+    /// `true` if something was ended.
     @discardableResult
     public mutating func expire(at now: ContinuousClock.Instant = .now) -> Bool {
         guard let deadline, now >= deadline else { return false }

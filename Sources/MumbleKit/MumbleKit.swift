@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Stephan Eichmeier, DL4STE
 // SPDX-License-Identifier: BSD-3-Clause
 
-// Sammelmodul: `import MumbleKit` stellt alle Teile des Protokollkerns bereit.
+// Umbrella module: `import MumbleKit` provides all parts of the protocol core.
 @_exported import MumbleAudio
 @_exported import MumbleClient
 @_exported import MumbleCredentials

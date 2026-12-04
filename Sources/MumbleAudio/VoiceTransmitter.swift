@@ -4,29 +4,29 @@
 import Foundation
 import MumbleProtocol
 
-/// Wann gesendet wird.
+/// When to transmit.
 public enum TransmitMode: String, Sendable, Equatable, CaseIterable {
-    /// Nur solange die Sprechtaste gedrückt ist.
+    /// Only while the push-to-talk button is pressed.
     case pushToTalk
-    /// Sobald die Sprachaktivierung Sprache erkennt.
+    /// As soon as voice activation detects speech.
     case voiceActivation
-    /// Ununterbrochen.
+    /// Continuously.
     case continuous
 }
 
-/// Einstellungen für das Senden.
+/// Settings for transmitting.
 public struct TransmitSettings: Sendable, Equatable {
-    /// Erlaubte Paketlängen in 10-ms-Frames (10, 20, 40, 60 ms).
+    /// Allowed packet lengths in 10 ms frames (10, 20, 40, 60 ms).
     public static let allowedFramesPerPacket = [1, 2, 4, 6]
 
     public var mode: TransmitMode
-    /// Opus-Bitrate in Bit/s (6.000 bis 510.000).
+    /// Opus bitrate in bit/s (6,000 to 510,000).
     public var bitrate: Int
-    /// 10-ms-Frames pro Paket; siehe `allowedFramesPerPacket`.
+    /// 10 ms frames per packet; see `allowedFramesPerPacket`.
     public var framesPerPacket: Int
     public var voiceActivation: VoiceActivityDetector.Configuration
-    /// Ziel der Pakete: 0 = eigener Kanal, 1…30 = Flüsterziel
-    /// (`VoiceTarget`), 31 = Server-Schleife.
+    /// Target of the packets: 0 = own channel, 1…30 = whisper target
+    /// (`VoiceTarget`), 31 = server loopback.
     public var target: UInt32
 
     public init(mode: TransmitMode = .pushToTalk, bitrate: Int = 40_000, framesPerPacket: Int = 2,
@@ -39,12 +39,12 @@ public struct TransmitSettings: Sendable, Equatable {
         self.target = target
     }
 
-    /// Größte Opus-Nutzlast pro Paket; mit Kopf bleibt das Paket unter
-    /// der Grenze von 1024 Byte, die Server und Clients annehmen.
+    /// Largest Opus payload per packet; with the header the packet stays below
+    /// the limit of 1024 bytes that servers and clients accept.
     public static let maxPayloadBytes = 1_000
 
-    /// Auf zulässige Werte begrenzt. Die Bitrate wird zudem so begrenzt,
-    /// dass ein Paket `maxPayloadBytes` nicht überschreitet.
+    /// Limited to permitted values. The bitrate is additionally limited so
+    /// that a packet does not exceed `maxPayloadBytes`.
     public var normalized: TransmitSettings {
         var copy = self
         copy.framesPerPacket = Self.allowedFramesPerPacket.min { abs($0 - framesPerPacket) < abs($1 - framesPerPacket) } ?? 2
@@ -54,26 +54,26 @@ public struct TransmitSettings: Sendable, Equatable {
         return copy
     }
 
-    /// Unterhalb davon wird die Bitrate wegen einer Bandbreitengrenze nicht
-    /// weiter gesenkt (wie im Desktop-Client).
+    /// Below this, the bitrate is not lowered further because of a bandwidth
+    /// limit (as in the desktop client).
     public static let minimumLimitedBitrate = 8_000
 
-    /// Bandbreite im Netz in Bit/s wie im Desktop-Client
-    /// (`AudioInput::getNetworkBandwidth`): Opus-Bitrate plus Kopf jedes
-    /// Pakets (IPv4 20, UDP 8, Verschlüsselung 4, Typ und Ziel 1,
-    /// Frame-Nummer 2, je Frame 1 Byte) mal Pakete pro Sekunde. Über den
-    /// Tunnel kommen 12 Byte hinzu (TCP- statt UDP-Kopf).
+    /// Network bandwidth in bit/s as in the desktop client
+    /// (`AudioInput::getNetworkBandwidth`): Opus bitrate plus the header of
+    /// each packet (IPv4 20, UDP 8, encryption 4, type and target 1,
+    /// frame number 2, 1 byte per frame) times packets per second. Through
+    /// the tunnel, 12 bytes are added (TCP instead of UDP header).
     public static func networkBandwidth(bitrate: Int, framesPerPacket: Int, tunnel: Bool) -> Int {
         let overhead = 20 + 8 + 4 + 1 + 2 + (tunnel ? 12 : 0) + framesPerPacket
         return overhead * (800 / framesPerPacket) + bitrate
     }
 
-    /// Normalisiert und an die Bandbreitengrenze des Servers
-    /// (`ServerSync.max_bandwidth`, Bit/s) angepasst wie
-    /// `AudioInput::adjustBandwidth` im Desktop-Client: Passt das Senden
-    /// nicht unter die Grenze, werden zuerst die Pakete länger (weniger
-    /// Kopf-Overhead), dann sinkt die Bitrate in 1-kbit/s-Schritten bis
-    /// höchstens auf `minimumLimitedBitrate`. `nil` oder 0 heißt ohne Grenze.
+    /// Normalized and adapted to the bandwidth limit of the server
+    /// (`ServerSync.max_bandwidth`, bit/s) like
+    /// `AudioInput::adjustBandwidth` in the desktop client: if transmitting
+    /// does not fit under the limit, packets first get longer (less header
+    /// overhead), then the bitrate drops in 1 kbit/s steps down to at most
+    /// `minimumLimitedBitrate`. `nil` or 0 means no limit.
     public func limited(toBandwidth maxBandwidth: Int?, tunnel: Bool) -> TransmitSettings {
         var copy = normalized
         guard let maxBandwidth, maxBandwidth > 0 else { return copy }
@@ -100,45 +100,45 @@ public struct TransmitSettings: Sendable, Equatable {
     }
 }
 
-/// Kodiert Mikrofon-Samples zu Audiopaketen.
+/// Encodes microphone samples into audio packets.
 ///
-/// Eingang sind 48-kHz-Mono-Samples in beliebig großen Stücken; intern wird
-/// in 10-ms-Frames geschnitten. Pro Frame entscheidet der Modus, ob
-/// gesendet wird. Wie im Desktop-Client werden `framesPerPacket` Frames zu
-/// einem Opus-Paket zusammengefasst, die Frame-Nummer zählt jeden 10-ms-
-/// Frame (auch in Pausen) und beginnt nach 5 s Stille wieder bei 0. Endet
-/// eine Übertragung, wird der laufende Frame noch kodiert, mit Stille auf
-/// die volle Paketlänge aufgefüllt und als Endmarke gesendet; die
-/// Auffüllung wird mitgezählt.
+/// Input is 48 kHz mono samples in chunks of any size; internally they are
+/// cut into 10 ms frames. For each frame the mode decides whether to
+/// transmit. As in the desktop client, `framesPerPacket` frames are combined
+/// into one Opus packet, the frame number counts every 10 ms frame (also
+/// during pauses) and starts again at 0 after 5 s of silence. When a
+/// transmission ends, the current frame is still encoded, padded with
+/// silence to the full packet length and sent as an end marker; the
+/// padding is counted.
 ///
-/// Nicht threadsicher; `VoiceTransmitter` ist die threadsichere Hülle.
+/// Not thread-safe; `VoiceTransmitter` is the thread-safe wrapper.
 public final class VoiceEncoder {
     public enum Event: Sendable, Equatable {
         case packet(AudioPacket)
-        /// Beginn (`true`) oder Ende einer eigenen Übertragung.
+        /// Start (`true`) or end of an own transmission.
         case transmitting(Bool)
     }
 
-    /// Frames ohne Senden, nach denen die Frame-Nummer neu beginnt.
+    /// Frames without transmitting after which the frame number starts anew.
     static let counterResetFrames = 500
 
-    /// Eingestellte Werte (normalisiert).
+    /// Configured values (normalized).
     public private(set) var settings: TransmitSettings
-    /// Tatsächlich verwendete Werte: `settings`, angepasst an
-    /// `bandwidthLimit` und den Weg (`usesTunnel`).
+    /// Values actually used: `settings`, adapted to `bandwidthLimit` and
+    /// the path (`usesTunnel`).
     public private(set) var effectiveSettings: TransmitSettings
-    /// Bandbreitengrenze des Servers in Bit/s (`nil`: keine).
+    /// Bandwidth limit of the server in bit/s (`nil`: none).
     public private(set) var bandwidthLimit: Int?
-    /// Pakete gehen über den TCP-Tunnel (mehr Overhead).
+    /// Packets go through the TCP tunnel (more overhead).
     public private(set) var usesTunnel = false
-    /// Sprechtaste (nur im Modus `pushToTalk` wirksam).
+    /// Push-to-talk button (only effective in `pushToTalk` mode).
     public var pushToTalk = false
-    /// Selbst stumm oder vom Server stummgeschaltet: nichts senden.
+    /// Self-muted or muted by the server: transmit nothing.
     public var isMuted = false
     public private(set) var isTransmitting = false
-    /// Pegel des letzten Frames in dBFS.
+    /// Level of the last frame in dBFS.
     public var level: Float { vad.level }
-    /// Ergebnis der Sprachaktivierung für den letzten Frame.
+    /// Result of voice activation for the last frame.
     public var voiceDetected: Bool { vad.isSpeech }
     public private(set) var frameCounter: UInt64 = 0
 
@@ -163,8 +163,8 @@ public final class VoiceEncoder {
         packetBuffer.reserveCapacity(MumbleAudioFormat.samplesPerFrame * 6)
     }
 
-    /// Übernimmt neue Einstellungen. Eine geänderte Paketlänge gilt ab dem
-    /// nächsten Paket.
+    /// Takes over new settings. A changed packet length applies from the
+    /// next packet on.
     public func update(_ newSettings: TransmitSettings) {
         let newSettings = newSettings.normalized
         if newSettings.voiceActivation != settings.voiceActivation {
@@ -174,7 +174,7 @@ public final class VoiceEncoder {
         applyLimits()
     }
 
-    /// Setzt die Bandbreitengrenze des Servers (Bit/s; `nil` oder 0: keine).
+    /// Sets the bandwidth limit of the server (bit/s; `nil` or 0: none).
     public func setBandwidthLimit(_ limit: Int?) {
         let limit = limit.flatMap { $0 > 0 ? $0 : nil }
         guard limit != bandwidthLimit else { return }
@@ -182,7 +182,7 @@ public final class VoiceEncoder {
         applyLimits()
     }
 
-    /// Meldet, ob die Pakete über den TCP-Tunnel gehen.
+    /// Reports whether the packets go through the TCP tunnel.
     public func setUsesTunnel(_ tunnel: Bool) {
         guard tunnel != usesTunnel else { return }
         usesTunnel = tunnel
@@ -196,8 +196,8 @@ public final class VoiceEncoder {
         if bufferedFrames == 0 { framesPerPacket = effective.framesPerPacket }
     }
 
-    /// Verarbeitet Samples (48 kHz mono) und liefert die entstandenen Pakete
-    /// und Zustandswechsel in zeitlicher Reihenfolge.
+    /// Processes samples (48 kHz mono) and returns the resulting packets and
+    /// state changes in chronological order.
     public func process<C: Collection>(_ samples: C) -> [Event] where C.Element == Float {
         var events: [Event] = []
         let frameSize = MumbleAudioFormat.samplesPerFrame
@@ -215,9 +215,9 @@ public final class VoiceEncoder {
         return events
     }
 
-    /// Beendet eine laufende Übertragung sofort (etwa wenn die Aufnahme
-    /// stoppt): Gepuffertes wird mit Stille aufgefüllt und als Endmarke
-    /// gesendet.
+    /// Ends an ongoing transmission immediately (e.g. when recording
+    /// stops): buffered data is padded with silence and sent as an end
+    /// marker.
     public func finish() -> [Event] {
         pending.removeAll()
         guard isTransmitting else { return [] }
@@ -265,8 +265,8 @@ public final class VoiceEncoder {
         guard !transmit || bufferedFrames >= framesPerPacket else { return }
 
         if bufferedFrames < framesPerPacket {
-            // Letztes Paket auf die übliche Länge auffüllen; die Auffüllung
-            // zählt mit, damit die Frame-Nummern lückenlos bleiben.
+            // Pad the last packet to the usual length; the padding counts, so
+            // that the frame numbers stay without gaps.
             let missing = framesPerPacket - bufferedFrames
             packetBuffer.append(contentsOf: repeatElement(0, count: missing * MumbleAudioFormat.samplesPerFrame))
             bufferedFrames += missing
@@ -294,14 +294,14 @@ public final class VoiceEncoder {
     }
 }
 
-/// Threadsichere Hülle um `VoiceEncoder` für den Aufnahmepfad.
+/// Thread-safe wrapper around `VoiceEncoder` for the recording path.
 ///
-/// Die Aufnahme ruft `process(_:)` von ihrer eigenen (seriellen) Queue auf;
-/// Einstellungen, Sprechtaste und Stummschaltung dürfen von jedem Thread aus
-/// gesetzt werden. Pakete erscheinen in `packets`, Beginn und Ende eigener
-/// Übertragungen in `transmitStates`.
+/// Recording calls `process(_:)` from its own (serial) queue; settings,
+/// push-to-talk and muting may be set from any thread. Packets appear in
+/// `packets`, start and end of own transmissions in
+/// `transmitStates`.
 public final class VoiceTransmitter: @unchecked Sendable {
-    /// Je Strom nur ein Leser; in `MumbleClient` liest der Client beide.
+    /// Only one reader per stream; in `MumbleClient` the client reads both.
     public let packets: AsyncStream<AudioPacket>
     public let transmitStates: AsyncStream<Bool>
 
@@ -329,26 +329,26 @@ public final class VoiceTransmitter: @unchecked Sendable {
         set { withLock { encoder.update(newValue) } }
     }
 
-    /// Sprechtaste gedrückt (`true`) oder losgelassen.
+    /// Push-to-talk button pressed (`true`) or released.
     public func setPushToTalk(_ pressed: Bool) {
         withLock { encoder.pushToTalk = pressed }
     }
 
-    /// Tatsächlich verwendete Werte nach Bandbreitengrenze und Weg.
+    /// Values actually used after bandwidth limit and path.
     public var effectiveSettings: TransmitSettings { withLock { encoder.effectiveSettings } }
 
-    /// Tatsächlich verwendete Opus-Bitrate in Bit/s.
+    /// Opus bitrate actually used in bit/s.
     public var effectiveBitrate: Int { effectiveSettings.bitrate }
 
-    /// Bandbreitengrenze des Servers in Bit/s (`nil`: keine).
+    /// Bandwidth limit of the server in bit/s (`nil`: none).
     public var bandwidthLimit: Int? { withLock { encoder.bandwidthLimit } }
 
-    /// Setzt die Bandbreitengrenze des Servers (`ServerSync.max_bandwidth`).
+    /// Sets the bandwidth limit of the server (`ServerSync.max_bandwidth`).
     public func setBandwidthLimit(_ limit: Int?) {
         withLock { encoder.setBandwidthLimit(limit) }
     }
 
-    /// Meldet, ob die Pakete über den TCP-Tunnel gehen.
+    /// Reports whether the packets go through the TCP tunnel.
     public func setUsesTunnel(_ tunnel: Bool) {
         withLock { encoder.setUsesTunnel(tunnel) }
     }
@@ -363,13 +363,13 @@ public final class VoiceTransmitter: @unchecked Sendable {
 
     public var isTransmitting: Bool { withLock { encoder.isTransmitting } }
 
-    /// Pegel des letzten Frames in dBFS, für eine Anzeige.
+    /// Level of the last frame in dBFS, for a display.
     public var level: Float { withLock { currentLevel } }
 
-    /// Ergebnis der Sprachaktivierung für den letzten Frame.
+    /// Result of voice activation for the last frame.
     public var voiceDetected: Bool { withLock { encoder.voiceDetected } }
 
-    /// Verarbeitet aufgenommene Samples (48 kHz mono).
+    /// Processes recorded samples (48 kHz mono).
     public func process(_ samples: [Float]) {
         let events = withLock {
             let events = encoder.process(samples)
@@ -379,7 +379,7 @@ public final class VoiceTransmitter: @unchecked Sendable {
         deliver(events)
     }
 
-    /// Beendet eine laufende Übertragung mit Endmarke.
+    /// Ends an ongoing transmission with an end marker.
     public func finish() {
         let events = withLock {
             let events = encoder.finish()
@@ -389,7 +389,7 @@ public final class VoiceTransmitter: @unchecked Sendable {
         deliver(events)
     }
 
-    /// Beendet die Ausgabeströme endgültig.
+    /// Finishes the output streams for good.
     public func close() {
         finish()
         packetContinuation.finish()

@@ -3,26 +3,26 @@
 
 import Foundation
 
-/// Wartezeiten zwischen Verbindungsversuchen: exponentiell wachsend mit
-/// Zufallsanteil, nach oben begrenzt.
+/// Waiting times between connection attempts: growing exponentially with
+/// a random component, capped at the top.
 public struct ReconnectPolicy: Sendable, Equatable {
-    /// Wartezeit vor dem ersten neuen Versuch.
+    /// Waiting time before the first new attempt.
     public var initialDelay: Duration
-    /// Faktor pro weiterem Versuch.
+    /// Factor per further attempt.
     public var multiplier: Double
-    /// Obergrenze der Wartezeit.
+    /// Upper limit of the waiting time.
     public var maximumDelay: Duration
-    /// Zufallsanteil (0…1): Die Wartezeit liegt zwischen `(1 - jitter)` und
-    /// `1` mal dem exponentiellen Wert, damit nach einem Serverneustart
-    /// nicht alle Clients gleichzeitig kommen.
+    /// Random component (0…1): the waiting time lies between `(1 - jitter)`
+    /// and `1` times the exponential value, so that not all clients come back
+    /// at the same time after a server restart.
     public var jitter: Double
-    /// Höchstzahl der Versuche in Folge; `nil` versucht es unbegrenzt (für
-    /// Gateways, die dauerhaft verbunden bleiben sollen).
+    /// Maximum number of consecutive attempts; `nil` tries indefinitely (for
+    /// gateways that should stay connected permanently).
     public var maximumAttempts: Int?
-    /// So lange muss eine Verbindung stehen, bis der Zähler wieder bei
-    /// null beginnt. Bricht sie früher ab, wächst die Wartezeit weiter.
+    /// A connection must stay up this long before the counter starts at zero
+    /// again. If it breaks off earlier, the waiting time keeps growing.
     public var stableConnection: Duration
-    /// Längste Zeit für einen Verbindungsaufbau bis „verbunden“.
+    /// Longest time for a connection setup until "connected".
     public var connectTimeout: Duration
 
     public init(initialDelay: Duration = .seconds(1), multiplier: Double = 2,
@@ -38,7 +38,7 @@ public struct ReconnectPolicy: Sendable, Equatable {
         self.connectTimeout = connectTimeout
     }
 
-    /// Wartezeit vor Versuch `attempt` (ab 1). `random` liegt in 0..<1.
+    /// Waiting time before attempt `attempt` (from 1). `random` lies in 0..<1.
     public func delay(forAttempt attempt: Int, random: Double) -> Duration {
         let exponent = Double(max(0, attempt - 1))
         let base = initialDelay.seconds * pow(multiplier, exponent)
@@ -48,75 +48,75 @@ public struct ReconnectPolicy: Sendable, Equatable {
     }
 }
 
-/// Zustandsautomat für Verbinden, automatisches Wiederverbinden und
-/// Netzwechsel. Rein: Er bekommt Ereignisse (mit Zeitpunkt) und liefert
-/// Aktionen; Zeitgeber, Client und Netzbeobachtung führt der Aufrufer aus.
+/// State machine for connecting, automatic reconnecting and network
+/// changes. Pure: it receives events (with a time) and returns actions;
+/// the caller runs timers, client and network observation.
 ///
-/// Regeln:
-/// - Automatisch neu verbunden wird erst, nachdem die Sitzung einmal
-///   verbunden war; scheitert schon der erste Versuch, endet sie (Tippfehler
-///   in der Adresse sollen nicht endlos probiert werden).
-/// - Kick, Bann, falsches Passwort, abgelehntes Zertifikat oder eigene
-///   Trennung beenden die Sitzung (`DisconnectCause.allowsReconnect`).
-/// - Ohne Netz wird nicht gezählt und nicht probiert; kommt das Netz
-///   zurück oder wechselt es während einer Wartezeit, folgt sofort ein
-///   Versuch.
-/// - Wechselt das Netz so, dass die bestehende Verbindung nicht mehr trägt
-///   (`requiresReconnect`), wird sofort neu aufgebaut.
+/// Rules:
+/// - Automatic reconnecting only happens after the session has been
+///   connected once; if the very first attempt fails, it ends (typos in
+///   the address should not be tried forever).
+/// - Kick, ban, wrong password, rejected certificate or own disconnect
+///   end the session (`DisconnectCause.allowsReconnect`).
+/// - Without a network nothing is counted or tried; if the network comes
+///   back or changes during a waiting time, an attempt follows
+///   immediately.
+/// - If the network changes so that the existing connection no longer
+///   works (`requiresReconnect`), it is re-established immediately.
 public struct ReconnectSupervisor: Sendable {
     public enum Phase: Sendable, Equatable {
-        /// Keine Sitzung.
+        /// No session.
         case idle
-        /// Verbindungsaufbau läuft; `attempt` 0 ist der erste Aufbau.
+        /// Connection setup in progress; `attempt` 0 is the first setup.
         case connecting(attempt: Int)
         case connected
-        /// Wartet `delay` bis Versuch `attempt`.
+        /// Waits `delay` until attempt `attempt`.
         case waitingToRetry(attempt: Int, delay: Duration)
-        /// Wartet auf Netz für Versuch `attempt`.
+        /// Waits for a network for attempt `attempt`.
         case waitingForNetwork(attempt: Int)
-        /// Sitzung beendet, ohne neuen Versuch.
+        /// Session ended, without a new attempt.
         case stopped(DisconnectCause)
     }
 
     public enum Event: Sendable, Equatable {
-        /// Benutzer will verbinden.
+        /// The user wants to connect.
         case start
-        /// Benutzer trennt.
+        /// The user disconnects.
         case stop
-        /// Anmeldung abgeschlossen.
+        /// Login completed.
         case connected
-        /// Verbindung beendet oder Aufbau gescheitert.
+        /// Connection ended or setup failed.
         case disconnected(DisconnectCause)
-        /// Wartezeit abgelaufen.
+        /// Waiting time expired.
         case retryTimerFired
-        /// Verbindungsaufbau dauert zu lange.
+        /// Connection setup takes too long.
         case connectTimedOut
-        /// Netz verfügbar oder nicht; `requiresReconnect`: die bisherige
-        /// Verbindung trägt nicht mehr (Schnittstelle weg oder besser).
+        /// Network available or not; `requiresReconnect`: the previous
+        /// connection no longer works (interface gone or a better one).
         case network(available: Bool, requiresReconnect: Bool)
     }
 
     public enum Action: Sendable, Equatable {
-        /// Neuen Client anlegen und verbinden (alter ist bereits beendet).
+        /// Create a new client and connect (the old one is already ended).
         case connect(attempt: Int)
-        /// Laufenden Client beenden (ohne die Sitzung zu beenden).
+        /// End the running client (without ending the session).
         case closeConnection
-        /// Zeitgeber für `retryTimerFired` stellen.
+        /// Set the timer for `retryTimerFired`.
         case scheduleRetry(Duration)
         case cancelRetry
-        /// Zeitgeber für `connectTimedOut` stellen bzw. löschen.
+        /// Set or clear the timer for `connectTimedOut`.
         case scheduleConnectTimeout(Duration)
         case cancelConnectTimeout
-        /// Sitzung ist zu Ende (Audio freigeben, Liste zeigen).
+        /// The session is over (release audio, show the list).
         case finish(DisconnectCause)
     }
 
     public let policy: ReconnectPolicy
     public private(set) var phase: Phase = .idle
-    /// Sitzung war seit `start` mindestens einmal verbunden.
+    /// The session has been connected at least once since `start`.
     public private(set) var hasConnected = false
     public private(set) var isNetworkAvailable = true
-    /// Letzter Grund für einen neuen Versuch, für die Anzeige.
+    /// Last reason for a new attempt, for display.
     public private(set) var lastCause: DisconnectCause?
     private var connectedAt: ContinuousClock.Instant?
     private var failures = 0
@@ -128,7 +128,7 @@ public struct ReconnectSupervisor: Sendable {
         self.random = random
     }
 
-    /// Sitzung aktiv: verbunden, im Aufbau oder im Wiederverbinden.
+    /// Session active: connected, connecting or reconnecting.
     public var isActive: Bool {
         switch phase {
         case .idle, .stopped: false
@@ -136,7 +136,7 @@ public struct ReconnectSupervisor: Sendable {
         }
     }
 
-    /// Wartet auf einen neuen Versuch (Zeit oder Netz).
+    /// Waiting for a new attempt (time or network).
     public var isReconnecting: Bool {
         switch phase {
         case .waitingToRetry, .waitingForNetwork: true
@@ -195,16 +195,16 @@ public struct ReconnectSupervisor: Sendable {
                     phase = .waitingForNetwork(attempt: attempt)
                     return [.cancelRetry]
                 }
-                // Anderes Netz: nicht bis zum Ablauf warten. Kleinere
-                // Änderungen am selben Netz lassen die Wartezeit laufen.
+                // Different network: do not wait for the timer. Smaller
+                // changes on the same network let the waiting time run on.
                 guard requiresReconnect else { return [] }
                 return [.cancelRetry] + beginConnecting(attempt: attempt)
             case .waitingForNetwork(let attempt):
                 guard available else { return [] }
                 return beginConnecting(attempt: attempt)
             case .connected, .connecting:
-                // Ohne Netz meldet sich die Verbindung selbst (Fehler oder
-                // Ping-Zeitlimit); bei einem Wechsel sofort neu aufbauen.
+                // Without a network the connection reports itself (error or
+                // ping timeout); on a change, re-establish immediately.
                 guard available, requiresReconnect else { return [] }
                 if case .connected = phase, let connectedAt, now - connectedAt >= policy.stableConnection {
                     failures = 0

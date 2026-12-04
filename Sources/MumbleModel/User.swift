@@ -3,13 +3,13 @@
 
 import Foundation
 
-/// Ein verbundener Benutzer, identifiziert über die Sitzungsnummer.
+/// A connected user, identified by the session number.
 public struct User: Sendable, Equatable, Identifiable {
     public let session: UInt32
     public var id: UInt32 { session }
 
     public var name: String
-    /// Kennung des registrierten Benutzers; `nil` bei nicht registrierten.
+    /// Identifier of the registered user; `nil` for unregistered users.
     public var userID: UInt32?
     public var channelID: UInt32
 
@@ -25,14 +25,14 @@ public struct User: Sendable, Equatable, Identifiable {
     public var commentHash: Data?
     public var texture: Data?
     public var textureHash: Data?
-    /// Hash des Client-Zertifikats (SHA-1, hexadezimal).
+    /// Hash of the client certificate (SHA-1, hexadecimal).
     public var certificateHash: String?
-    /// Kanäle, denen der Benutzer zuhört, ohne darin zu sein.
+    /// Channels the user listens to without being in them.
     public var listeningChannels: Set<UInt32>
-    /// Spricht gerade (aus dem Sprachkanal, nicht vom Server gemeldet).
+    /// Currently talking (from the voice channel, not reported by the server).
     public var isTalking: Bool
-    /// Kontext der laufenden Übertragung (0 normal, 1 Rufen, 2 Flüstern,
-    /// 3 Zuhören); nur gültig, solange `isTalking` gesetzt ist.
+    /// Context of the ongoing transmission (0 normal, 1 shout, 2 whisper,
+    /// 3 listening); only valid while `isTalking` is set.
     public var talkContext: UInt32
 
     public init(session: UInt32, name: String, channelID: UInt32 = Channel.rootID) {

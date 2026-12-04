@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Stephan Eichmeier, DL4STE
 // SPDX-License-Identifier: BSD-3-Clause
 
-/// Vom Server gemeldete Einstellungen (`ServerSync`, `ServerConfig`,
+/// Settings reported by the server (`ServerSync`, `ServerConfig`,
 /// `SuggestConfig`, `CodecVersion`).
 public struct ServerConfiguration: Sendable, Equatable {
     public var maxBandwidth: UInt32?
@@ -13,7 +13,7 @@ public struct ServerConfiguration: Sendable, Equatable {
     public var recordingAllowed: Bool?
     public var suggestsPushToTalk: Bool?
     public var suggestsPositionalAudio: Bool?
-    /// Aus `CodecVersion`: Server erwartet Opus.
+    /// From `CodecVersion`: the server expects Opus.
     public var opus: Bool?
 
     public init() {}

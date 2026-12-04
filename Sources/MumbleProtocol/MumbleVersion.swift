@@ -3,13 +3,13 @@
 
 import MumbleProto
 
-/// Protokollversion in der Form Major.Minor.Patch.
+/// Protocol version in the form major.minor.patch.
 ///
-/// Mumble kennt zwei Kodierungen:
-/// - `version_v1` (alt, 32 Bit): `major << 16 | minor << 8 | patch`, Patch
-///   höchstens 255.
-/// - `version_v2` (ab 1.5, 64 Bit): `major << 48 | minor << 32 | patch << 16`,
-///   die unteren 16 Bit sind reserviert.
+/// Mumble knows two encodings:
+/// - `version_v1` (legacy, 32 bits): `major << 16 | minor << 8 | patch`, patch
+///   at most 255.
+/// - `version_v2` (since 1.5, 64 bits): `major << 48 | minor << 32 | patch << 16`,
+///   the lower 16 bits are reserved.
 public struct MumbleVersion: Sendable, Hashable, Comparable, CustomStringConvertible {
     public var major: UInt16
     public var minor: UInt16
@@ -21,24 +21,24 @@ public struct MumbleVersion: Sendable, Hashable, Comparable, CustomStringConvert
         self.patch = patch
     }
 
-    /// Erste Version mit `version_v2` und Protobuf-UDP-Paketen.
+    /// First version with `version_v2` and protobuf UDP packets.
     public static let v1_5_0 = MumbleVersion(1, 5, 0)
-    /// Letzte Version vor 1.5; Mindeststand für Opus-Aushandlung ist 1.2.4.
+    /// Last version before 1.5; the minimum for Opus negotiation is 1.2.4.
     public static let v1_2_4 = MumbleVersion(1, 2, 4)
-    /// Version, die dieser Client meldet.
+    /// Version reported by this client.
     public static let client = MumbleVersion(1, 5, 0)
 
-    // MARK: Kodierung
+    // MARK: Encoding
 
-    /// Kodierung im alten 32-Bit-Format. Major und Minor werden auf 8 Bit
-    /// (Major 16 Bit) begrenzt, Patch auf 255, wie im Desktop-Client.
+    /// Encoding in the legacy 32-bit format. Major and minor are limited to 8 bits
+    /// (major 16 bits), patch to 255, as in the desktop client.
     public var v1: UInt32 {
         let p = UInt32(min(patch, 255))
         let mi = UInt32(min(minor, 255))
         return UInt32(major) << 16 | mi << 8 | p
     }
 
-    /// Kodierung im 64-Bit-Format ab Mumble 1.5.
+    /// Encoding in the 64-bit format since Mumble 1.5.
     public var v2: UInt64 {
         UInt64(major) << 48 | UInt64(minor) << 32 | UInt64(patch) << 16
     }
@@ -55,7 +55,7 @@ public struct MumbleVersion: Sendable, Hashable, Comparable, CustomStringConvert
                   UInt16(truncatingIfNeeded: v2 >> 16))
     }
 
-    // MARK: Vergleich und Eigenschaften
+    // MARK: Comparison and properties
 
     public static func < (lhs: MumbleVersion, rhs: MumbleVersion) -> Bool {
         (lhs.major, lhs.minor, lhs.patch) < (rhs.major, rhs.minor, rhs.patch)
@@ -63,16 +63,16 @@ public struct MumbleVersion: Sendable, Hashable, Comparable, CustomStringConvert
 
     public var description: String { "\(major).\(minor).\(patch)" }
 
-    /// Gegenstelle versteht das Protobuf-basierte UDP-Format (`MumbleUDP.proto`).
+    /// The peer understands the protobuf-based UDP format (`MumbleUDP.proto`).
     public var supportsProtobufUDP: Bool { self >= .v1_5_0 }
 }
 
-// MARK: - Aushandlung über die Version-Nachricht
+// MARK: - Negotiation via the Version message
 
 extension MumbleVersion {
-    /// Liest die Version aus einer empfangenen `Version`-Nachricht.
-    /// `version_v2` hat Vorrang; fehlt es, gilt `version_v1`; fehlt beides,
-    /// nimmt der Desktop-Client 1.2.0 an.
+    /// Reads the version from a received `Version` message.
+    /// `version_v2` takes precedence; if it is missing, `version_v1` applies; if
+    /// both are missing, the desktop client assumes 1.2.0.
     public init(message: MumbleProto_Version) {
         if message.hasVersionV2 {
             self.init(v2: message.versionV2)
@@ -85,8 +85,8 @@ extension MumbleVersion {
 }
 
 extension MumbleProto_Version {
-    /// Version-Nachricht, die ein Client nach dem TLS-Handshake sendet.
-    /// Beide Felder werden gesetzt, damit auch Server vor 1.5 die Version lesen.
+    /// Version message a client sends after the TLS handshake.
+    /// Both fields are set so that servers before 1.5 can read the version too.
     public static func client(
         version: MumbleVersion = .client,
         release: String,
@@ -103,7 +103,7 @@ extension MumbleProto_Version {
     }
 }
 
-/// Ergebnis der Versionsaushandlung zwischen Client und Server.
+/// Result of the version negotiation between client and server.
 public struct NegotiatedProtocol: Sendable, Equatable {
     public var client: MumbleVersion
     public var server: MumbleVersion
@@ -113,9 +113,9 @@ public struct NegotiatedProtocol: Sendable, Equatable {
         self.server = server
     }
 
-    /// Gemeinsamer Stand: die kleinere der beiden Versionen.
+    /// Common level: the lower of the two versions.
     public var effective: MumbleVersion { min(client, server) }
 
-    /// Sprachpakete im 1.5-Format (UDP und Tunnel). Sonst Legacy-Format.
+    /// Voice packets in the 1.5 format (UDP and tunnel). Otherwise legacy format.
     public var usesProtobufUDP: Bool { effective.supportsProtobufUDP }
 }

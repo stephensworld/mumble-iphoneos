@@ -3,12 +3,12 @@
 
 import Foundation
 
-/// Minimaler DER-Kodierer und -Leser (ASN.1), gerade genug für X.509-
-/// Zertifikate, PKCS#8 und PKCS#12.
+/// Minimal DER encoder and reader (ASN.1), just enough for X.509
+/// certificates, PKCS#8 and PKCS#12.
 public enum DER {
     // MARK: Tags
 
-    /// Universelle Tags.
+    /// Universal tags.
     public enum Tag {
         public static let boolean: UInt8 = 0x01
         public static let integer: UInt8 = 0x02
@@ -26,14 +26,14 @@ public enum DER {
         public static let set: UInt8 = 0x31
     }
 
-    /// Kontextspezifisches Tag `[number]`, konstruiert oder primitiv.
+    /// Context-specific tag `[number]`, constructed or primitive.
     public static func contextTag(_ number: UInt8, constructed: Bool = true) -> UInt8 {
         0x80 | (constructed ? 0x20 : 0) | (number & 0x1F)
     }
 
-    // MARK: Kodieren
+    // MARK: Encoding
 
-    /// Tag, Länge und Inhalt.
+    /// Tag, length and content.
     public static func encode(tag: UInt8, _ content: [UInt8]) -> [UInt8] {
         [tag] + encodeLength(content.count) + content
     }
@@ -53,7 +53,7 @@ public enum DER {
         encode(tag: Tag.sequence, elements.flatMap { $0 })
     }
 
-    /// SET OF; DER verlangt die Elemente nach ihrer Kodierung sortiert.
+    /// SET OF; DER requires the elements to be sorted by their encoding.
     public static func set(_ elements: [[UInt8]]) -> [UInt8] {
         let sorted = elements.sorted { $0.lexicographicallyPrecedes($1) }
         return encode(tag: Tag.set, sorted.flatMap { $0 })
@@ -70,8 +70,8 @@ public enum DER {
         return unsignedInteger(bytes)
     }
 
-    /// Nicht negative Ganzzahl aus Big-Endian-Bytes (führende Nullen werden
-    /// entfernt, bei gesetztem höchsten Bit wird eine Null vorangestellt).
+    /// Non-negative integer from big-endian bytes (leading zeros are removed;
+    /// if the highest bit is set, a zero is prepended).
     public static func unsignedInteger(_ bigEndian: [UInt8]) -> [UInt8] {
         var bytes = Array(bigEndian.drop { $0 == 0 })
         if bytes.isEmpty { bytes = [0] }
@@ -89,7 +89,7 @@ public enum DER {
         encode(tag: Tag.octetString, bytes)
     }
 
-    /// BIT STRING ohne ungenutzte Bits.
+    /// BIT STRING without unused bits.
     public static func bitString(_ bytes: [UInt8]) -> [UInt8] {
         encode(tag: Tag.bitString, [0] + bytes)
     }
@@ -102,7 +102,7 @@ public enum DER {
         encode(tag: Tag.ia5String, Array(string.utf8))
     }
 
-    /// BMPString (UTF-16 Big-Endian), etwa für `friendlyName` in PKCS#12.
+    /// BMPString (UTF-16 big endian), e.g. for `friendlyName` in PKCS#12.
     public static func bmpString(_ string: String) -> [UInt8] {
         encode(tag: Tag.bmpString, string.utf16.flatMap { [UInt8($0 >> 8), UInt8($0 & 0xFF)] })
     }
@@ -115,7 +115,7 @@ public enum DER {
         encode(tag: Tag.objectIdentifier, identifier.encodedContent)
     }
 
-    /// UTCTime bis 2049, danach GeneralizedTime (RFC 5280, 4.1.2.5).
+    /// UTCTime up to 2049, GeneralizedTime after that (RFC 5280, 4.1.2.5).
     public static func time(_ date: Date) -> [UInt8] {
         let c = utcComponents(date)
         if (1950...2049).contains(c.year) {
@@ -133,14 +133,14 @@ public enum DER {
         return (c.year ?? 1970, c.month ?? 1, c.day ?? 1, c.hour ?? 0, c.minute ?? 0, c.second ?? 0)
     }
 
-    // MARK: Lesen
+    // MARK: Reading
 
-    /// Größte erlaubte Schachtelungstiefe. Die unterstützten Formate kommen
-    /// mit weniger als zehn Ebenen aus; die Grenze schützt rekursive Leser
-    /// vor präparierten Daten.
+    /// Largest allowed nesting depth. The supported formats need fewer than
+    /// ten levels; the limit protects recursive readers from crafted
+    /// data.
     public static let maximumDepth = 32
 
-    /// Liest genau ein Element; überzählige Bytes sind ein Fehler.
+    /// Reads exactly one element; excess bytes are an error.
     public static func parse(_ bytes: [UInt8]) throws -> Node {
         var reader = Reader(bytes[...], depth: 0)
         let node = try reader.next()
@@ -152,21 +152,21 @@ public enum DER {
         try parse([UInt8](data))
     }
 
-    /// Ein gelesenes Element. Es verweist nur auf die Bytes der Eingabe;
-    /// Unterelemente teilen sich denselben Speicher, sodass tiefe
-    /// Schachtelung nicht zu wiederholtem Kopieren führt.
+    /// A parsed element. It only refers to the bytes of the input;
+    /// child elements share the same storage, so deep nesting does not
+    /// lead to repeated copying.
     public struct Node: Sendable, Equatable {
         public let tag: UInt8
-        /// Vollständige Kodierung mit Tag und Länge.
+        /// Complete encoding with tag and length.
         let encodedBytes: ArraySlice<UInt8>
-        /// Inhalt ohne Tag und Länge.
+        /// Content without tag and length.
         let contentBytes: ArraySlice<UInt8>
-        /// Schachtelungstiefe (0 für das äußerste Element).
+        /// Nesting depth (0 for the outermost element).
         let depth: Int
 
-        /// Inhalt ohne Tag und Länge.
+        /// Content without tag and length.
         public var content: [UInt8] { Array(contentBytes) }
-        /// Vollständige Kodierung mit Tag und Länge.
+        /// Complete encoding with tag and length.
         public var encoded: [UInt8] { Array(encodedBytes) }
 
         public var isConstructed: Bool { tag & 0x20 != 0 }
@@ -175,7 +175,7 @@ public enum DER {
             lhs.tag == rhs.tag && lhs.encodedBytes.elementsEqual(rhs.encodedBytes)
         }
 
-        /// Unterelemente eines konstruierten Elements.
+        /// Child elements of a constructed element.
         public func children() throws -> [Node] {
             guard isConstructed else { throw DERError.unexpectedTag(tag) }
             guard depth < DER.maximumDepth else { throw DERError.nestingTooDeep }
@@ -185,7 +185,7 @@ public enum DER {
             return result
         }
 
-        /// Unterelemente, wenn das Element das erwartete Tag trägt.
+        /// Child elements, if the element carries the expected tag.
         public func children(expecting expected: UInt8) throws -> [Node] {
             try expect(expected)
             return try children()
@@ -195,7 +195,7 @@ public enum DER {
             guard tag == expected else { throw DERError.unexpectedTag(tag) }
         }
 
-        /// Inhalt eines expliziten Kontext-Tags `[n]` als Element.
+        /// Content of an explicit context tag `[n]` as an element.
         public func explicitContent() throws -> Node {
             let inner = try children()
             guard inner.count == 1 else { throw DERError.malformed }
@@ -212,7 +212,7 @@ public enum DER {
             return content
         }
 
-        /// Ganzzahl als Int (für Versionsnummern und Iterationszahlen).
+        /// Integer as Int (for version numbers and iteration counts).
         public func intValue() throws -> Int {
             try expect(DER.Tag.integer)
             let content = self.content
@@ -220,22 +220,22 @@ public enum DER {
             return content.reduce(0) { $0 << 8 | Int($1) }
         }
 
-        /// Ganzzahl als Big-Endian-Bytes ohne führende Nullbytes.
+        /// Integer as big-endian bytes without leading zero bytes.
         public func unsignedIntegerBytes() throws -> [UInt8] {
             try expect(DER.Tag.integer)
             let trimmed = Array(content.drop { $0 == 0 })
             return trimmed.isEmpty ? [0] : trimmed
         }
 
-        /// Inhalt eines BIT STRING ohne das Byte mit den ungenutzten Bits.
+        /// Content of a BIT STRING without the byte with the unused bits.
         public func bitStringBytes() throws -> [UInt8] {
             try expect(DER.Tag.bitString)
             guard let first = content.first, first == 0 else { throw DERError.malformed }
             return Array(content.dropFirst())
         }
 
-        /// Text aus UTF8String, PrintableString, IA5String, BMPString und
-        /// verwandten Typen.
+        /// Text from UTF8String, PrintableString, IA5String, BMPString and
+        /// related types.
         public func string() throws -> String {
             switch tag {
             case DER.Tag.bmpString:
@@ -250,7 +250,7 @@ public enum DER {
             }
         }
 
-        /// Zeitpunkt aus UTCTime oder GeneralizedTime (nur mit „Z“).
+        /// Point in time from UTCTime or GeneralizedTime (only with "Z").
         public func date() throws -> Date {
             let text = String(decoding: content, as: UTF8.self)
             guard text.hasSuffix("Z") else { throw DERError.malformed }
@@ -299,7 +299,7 @@ public enum DER {
             let original = bytes
             let start = bytes.startIndex
             guard let tag = bytes.popFirst() else { throw DERError.truncated }
-            // Tags mit Nummer ≥ 31 kommen in den unterstützten Formaten nicht vor.
+            // Tags with number ≥ 31 do not occur in the supported formats.
             guard tag & 0x1F != 0x1F else { throw DERError.unexpectedTag(tag) }
             guard let first = bytes.popFirst() else { throw DERError.truncated }
             var length = 0
@@ -307,7 +307,7 @@ public enum DER {
                 length = Int(first)
             } else {
                 let count = Int(first & 0x7F)
-                // Unbestimmte Länge (BER) und riesige Längen ablehnen.
+                // Reject indefinite length (BER) and huge lengths.
                 guard count > 0, count <= 4, bytes.count >= count else { throw DERError.malformed }
                 for _ in 0..<count { length = length << 8 | Int(bytes.removeFirst()) }
             }
@@ -319,17 +319,17 @@ public enum DER {
     }
 }
 
-/// Fehler beim Lesen von DER-Daten.
+/// Error while reading DER data.
 public enum DERError: Error, Sendable, Equatable {
     case truncated
     case trailingData
     case malformed
     case unexpectedTag(UInt8)
-    /// Mehr als `DER.maximumDepth` Ebenen.
+    /// More than `DER.maximumDepth` levels.
     case nestingTooDeep
 }
 
-/// Objektkennung (OID) wie „1.2.840.113549.1.1.11“.
+/// Object identifier (OID) such as "1.2.840.113549.1.1.11".
 public struct ASN1ObjectIdentifier: Sendable, Hashable, CustomStringConvertible, ExpressibleByStringLiteral {
     public let components: [UInt64]
 
@@ -378,7 +378,7 @@ public struct ASN1ObjectIdentifier: Sendable, Hashable, CustomStringConvertible,
 }
 
 extension ASN1ObjectIdentifier {
-    // Algorithmen
+    // Algorithms
     static let rsaEncryption: ASN1ObjectIdentifier = "1.2.840.113549.1.1.1"
     static let sha256WithRSAEncryption: ASN1ObjectIdentifier = "1.2.840.113549.1.1.11"
     static let sha1: ASN1ObjectIdentifier = "1.3.14.3.2.26"
@@ -395,7 +395,7 @@ extension ASN1ObjectIdentifier {
     static let aes192CBC: ASN1ObjectIdentifier = "2.16.840.1.101.3.4.1.22"
     static let aes256CBC: ASN1ObjectIdentifier = "2.16.840.1.101.3.4.1.42"
 
-    // Namen und Erweiterungen
+    // Names and extensions
     static let commonName: ASN1ObjectIdentifier = "2.5.4.3"
     static let emailAddress: ASN1ObjectIdentifier = "1.2.840.113549.1.9.1"
     static let basicConstraints: ASN1ObjectIdentifier = "2.5.29.19"
@@ -404,7 +404,7 @@ extension ASN1ObjectIdentifier {
     static let subjectAltName: ASN1ObjectIdentifier = "2.5.29.17"
     static let clientAuth: ASN1ObjectIdentifier = "1.3.6.1.5.5.7.3.2"
 
-    // PKCS#7 und PKCS#12
+    // PKCS#7 and PKCS#12
     static let pkcs7Data: ASN1ObjectIdentifier = "1.2.840.113549.1.7.1"
     static let pkcs7EncryptedData: ASN1ObjectIdentifier = "1.2.840.113549.1.7.6"
     static let keyBag: ASN1ObjectIdentifier = "1.2.840.113549.1.12.10.1.1"

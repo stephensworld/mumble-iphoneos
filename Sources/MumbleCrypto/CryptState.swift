@@ -1,13 +1,13 @@
 // Copyright (C) 2026 Stephan Eichmeier, DL4STE
-// Copyright The Mumble Developers (Logik von CryptStateOCB2.cpp)
+// Copyright The Mumble Developers (logic of CryptStateOCB2.cpp)
 // SPDX-License-Identifier: BSD-3-Clause
 //
-// OCB-AES128 nach dem Entwurf von Rogaway (gemeinfrei, siehe
-// https://www.cs.ucdavis.edu/~rogaway/ocb/license.htm), in der Form, die
-// Mumble für den Sprachkanal verwendet ("OCB2"), einschließlich der
-// Gegenmaßnahmen aus https://eprint.iacr.org/2019/311 Abschnitt 9.
+// OCB-AES128 after Rogaway's draft (public domain, see
+// https://www.cs.ucdavis.edu/~rogaway/ocb/license.htm), in the form
+// Mumble uses for the voice channel ("OCB2"), including the
+// countermeasures from https://eprint.iacr.org/2019/311 section 9.
 
-/// Paketstatistik einer Richtung des Sprachkanals.
+/// Packet statistics of one direction of the voice channel.
 public struct PacketStats: Sendable, Equatable {
     public var good: UInt32 = 0
     public var late: UInt32 = 0
@@ -22,18 +22,18 @@ public struct PacketStats: Sendable, Equatable {
     }
 }
 
-/// Verschlüsselungszustand des UDP-Sprachkanals (OCB2-AES128).
+/// Encryption state of the UDP voice channel (OCB2-AES128).
 ///
-/// Schlüssel und Nonces kommen vom Server per `CryptSetup`. Jedes Paket
-/// trägt 4 Byte Kopf: das niedrigste Byte der Nonce und die ersten 3 Byte
-/// des Tags. Die Nonce wird je Paket hochgezählt; späte, verlorene und
-/// wiederholte Pakete werden wie im Desktop-Client erkannt.
+/// Key and nonces come from the server via `CryptSetup`. Every packet
+/// carries a 4-byte header: the lowest byte of the nonce and the first 3
+/// bytes of the tag. The nonce is incremented per packet; late, lost and
+/// repeated packets are detected as in the desktop client.
 ///
-/// Nicht threadsicher; gehört genau einem Besitzer (etwa einem Actor).
+/// Not thread-safe; belongs to exactly one owner (such as an actor).
 public final class CryptState {
     public static let keySize = 16
     public static let nonceSize = 16
-    /// Zusätzliche Bytes pro Paket.
+    /// Additional bytes per packet.
     public static let overhead = 4
 
     public private(set) var rawKey: [UInt8] = []
@@ -42,22 +42,22 @@ public final class CryptState {
     private var decryptHistory = [UInt8](repeating: 0, count: 256)
     private var cipher: AESBlockCipher?
 
-    /// Statistik der empfangenen Pakete.
+    /// Statistics of the received packets.
     public var localStats = PacketStats()
-    /// Statistik, die der Server über unsere Pakete meldet (TCP-Ping).
+    /// Statistics the server reports about our packets (TCP ping).
     public var remoteStats = PacketStats()
-    /// Zeitpunkt der letzten erfolgreichen Entschlüsselung.
+    /// Time of the last successful decryption.
     public private(set) var lastGood: ContinuousClock.Instant?
-    /// Zeitpunkt der letzten Resync-Anforderung.
+    /// Time of the last resync request.
     public private(set) var lastResyncRequest: ContinuousClock.Instant?
 
     public init() {}
 
-    /// `true`, sobald ein Schlüssel gesetzt ist.
+    /// `true` as soon as a key is set.
     public var isValid: Bool { cipher != nil }
 
-    /// Setzt Schlüssel und beide Nonces, wie sie in `CryptSetup` stehen:
-    /// `clientNonce` dient zum Verschlüsseln, `serverNonce` zum Entschlüsseln.
+    /// Sets the key and both nonces as they appear in `CryptSetup`:
+    /// `clientNonce` is used for encryption, `serverNonce` for decryption.
     @discardableResult
     public func setKey(_ key: [UInt8], clientNonce: [UInt8], serverNonce: [UInt8]) -> Bool {
         guard key.count == Self.keySize, clientNonce.count == Self.nonceSize, serverNonce.count == Self.nonceSize,
@@ -71,14 +71,14 @@ public final class CryptState {
         return true
     }
 
-    /// Erzeugt zufälligen Schlüssel und Nonces (für Tests und Serverrolle).
+    /// Generates a random key and nonces (for tests and the server role).
     public func generateKey() {
         var rng = SystemRandomNumberGenerator()
         let random = { (count: Int) in (0..<count).map { _ in UInt8.random(in: .min ... .max, using: &rng) } }
         setKey(random(Self.keySize), clientNonce: random(Self.nonceSize), serverNonce: random(Self.nonceSize))
     }
 
-    /// Setzt nur die Entschlüsselungs-Nonce (Resync durch den Server).
+    /// Sets only the decryption nonce (resync by the server).
     @discardableResult
     public func setDecryptIV(_ iv: [UInt8]) -> Bool {
         guard iv.count == Self.nonceSize else { return false }
@@ -86,7 +86,7 @@ public final class CryptState {
         return true
     }
 
-    /// Setzt nur die Verschlüsselungs-Nonce.
+    /// Sets only the encryption nonce.
     @discardableResult
     public func setEncryptIV(_ iv: [UInt8]) -> Bool {
         guard iv.count == Self.nonceSize else { return false }
@@ -94,9 +94,9 @@ public final class CryptState {
         return true
     }
 
-    // MARK: Pakete
+    // MARK: Packets
 
-    /// Verschlüsselt ein Paket; Ergebnis ist 4 Byte länger. `nil` ohne Schlüssel.
+    /// Encrypts a packet; the result is 4 bytes longer. `nil` without a key.
     public func encrypt(_ plain: [UInt8]) -> [UInt8]? {
         guard let cipher else { return nil }
         for i in 0..<16 {
@@ -107,8 +107,8 @@ public final class CryptState {
         return [encryptIV[0], tag[byte: 0], tag[byte: 1], tag[byte: 2]] + encrypted
     }
 
-    /// Entschlüsselt ein Paket und prüft das Tag. `nil` bei falschem Tag,
-    /// Wiederholung, zu großem Versatz oder fehlendem Schlüssel.
+    /// Decrypts a packet and checks the tag. `nil` for a wrong tag,
+    /// repetition, too large an offset or a missing key.
     public func decrypt(_ packet: [UInt8], now: ContinuousClock.Instant = .now) -> [UInt8]? {
         guard let cipher, packet.count >= Self.overhead else { return nil }
 
@@ -119,7 +119,7 @@ public final class CryptState {
         var late = 0
 
         if decryptIV[0] &+ 1 == ivByte {
-            // In der erwarteten Reihenfolge.
+            // In the expected order.
             if ivByte > decryptIV[0] {
                 decryptIV[0] = ivByte
             } else if ivByte < decryptIV[0] {
@@ -132,7 +132,7 @@ public final class CryptState {
                 return nil
             }
         } else {
-            // Außer der Reihe oder Wiederholung.
+            // Out of order or repetition.
             var diff = Int(ivByte) - Int(decryptIV[0])
             if diff > 128 {
                 diff -= 256
@@ -141,13 +141,13 @@ public final class CryptState {
             }
 
             if ivByte < decryptIV[0] && diff > -30 && diff < 0 {
-                // Verspätet, ohne Überlauf.
+                // Late, without wraparound.
                 late = 1
                 lost = -1
                 decryptIV[0] = ivByte
                 restore = true
             } else if ivByte > decryptIV[0] && diff > -30 && diff < 0 {
-                // Verspätet aus der vorigen Runde (zuletzt 0x02, jetzt 0xff).
+                // Late from the previous round (last 0x02, now 0xff).
                 late = 1
                 lost = -1
                 decryptIV[0] = ivByte
@@ -158,11 +158,11 @@ public final class CryptState {
                 }
                 restore = true
             } else if ivByte > decryptIV[0] && diff > 0 {
-                // Einige Pakete verloren.
+                // Some packets lost.
                 lost = Int(ivByte) - Int(decryptIV[0]) - 1
                 decryptIV[0] = ivByte
             } else if ivByte < decryptIV[0] && diff > 0 {
-                // Einige Pakete verloren, mit Überlauf.
+                // Some packets lost, with wraparound.
                 lost = 256 - Int(decryptIV[0]) + Int(ivByte) - 1
                 decryptIV[0] = ivByte
                 for i in 1..<16 {
@@ -206,9 +206,9 @@ public final class CryptState {
         return plain
     }
 
-    /// Nach einem Entschlüsselungsfehler: `true`, wenn seit 5 s kein Paket
-    /// gelungen ist und seit 5 s kein Resync angefordert wurde. Der Aufrufer
-    /// sendet dann ein leeres `CryptSetup`. Merkt sich den Zeitpunkt.
+    /// After a decryption failure: `true` if no packet has succeeded for 5 s
+    /// and no resync has been requested for 5 s. The caller then sends an
+    /// empty `CryptSetup`. Remembers the time.
     public func shouldRequestResync(now: ContinuousClock.Instant = .now,
                                     interval: Duration = .seconds(5)) -> Bool {
         if let lastGood, now - lastGood <= interval { return false }
@@ -219,9 +219,9 @@ public final class CryptState {
 
     // MARK: OCB
 
-    /// OCB-Verschlüsselung. `success` ist `false`, wenn der Klartext die
-    /// Form eines XEX*-Angriffs hat und `modifyPlainOnXEXStarAttack` aus ist;
-    /// ist es an, wird stattdessen ein Bit im kritischen Block gekippt.
+    /// OCB encryption. `success` is `false` if the plaintext has the shape
+    /// of an XEX* attack and `modifyPlainOnXEXStarAttack` is off; if it is
+    /// on, a bit in the critical block is flipped instead.
     static func ocbEncrypt(_ plain: [UInt8], nonce: [UInt8], cipher: AESBlockCipher,
                            modifyPlainOnXEXStarAttack: Bool = true)
         -> (ciphertext: [UInt8], tag: Block128, success: Bool)
@@ -235,8 +235,8 @@ public final class CryptState {
         var offset = 0
         var length = plain.count
         while length > 16 {
-            // Gegenmaßnahme aus eprint 2019/311, Abschnitt 9: Für einen
-            // Angriff müsste der vorletzte Block bis auf das letzte Byte null sein.
+            // Countermeasure from eprint 2019/311, section 9: for an attack, the
+            // second-to-last block would have to be zero except for the last byte.
             var flipABit = false
             if length - 16 <= 16 {
                 var sum: UInt8 = 0
@@ -276,8 +276,8 @@ public final class CryptState {
         return (output, tag, success)
     }
 
-    /// OCB-Entschlüsselung. `success` ist `false`, wenn der letzte Block die
-    /// Form eines XEX*-Angriffs hat; das Tag wird trotzdem berechnet.
+    /// OCB decryption. `success` is `false` if the last block has the shape
+    /// of an XEX* attack; the tag is computed anyway.
     static func ocbDecrypt(_ encrypted: [UInt8], nonce: [UInt8], cipher: AESBlockCipher)
         -> (plaintext: [UInt8], tag: Block128, success: Bool)
     {
@@ -307,8 +307,8 @@ public final class CryptState {
         checksum ^= tmp
         output += tmp.bytes.prefix(length)
 
-        // Gegenmaßnahme aus eprint 2019/311, Abschnitt 9: Bei einem Angriff
-        // wäre der entschlüsselte letzte Block gleich `delta ^ len(128)`.
+        // Countermeasure from eprint 2019/311, section 9: in an attack, the
+        // decrypted last block would equal `delta ^ len(128)`.
         if tmp.hi == delta.hi && (tmp.lo >> 8) == (delta.lo >> 8) {
             success = false
         }

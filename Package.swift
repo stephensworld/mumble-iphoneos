@@ -1,6 +1,6 @@
 // swift-tools-version: 6.0
 //
-// MumbleKit-Swift: plattformunabhängiger Protokollkern für einen Mumble-Client.
+// MumbleKit-Swift: platform-independent protocol core for a Mumble client.
 
 import PackageDescription
 
@@ -23,31 +23,31 @@ let package = Package(
     ],
     dependencies: [
         .package(url: "https://github.com/apple/swift-protobuf.git", from: "1.42.0"),
-        // Unter Linux: AES-Blockfunktion für OCB2 und Hashes für
-        // Zertifikat-Fingerabdrücke (auf Apple-Plattformen CommonCrypto und
-        // CryptoKit). Überall: RSA, PBKDF2 und AES-CBC für Client-Zertifikate
-        // und PKCS#12 (`MumbleCredentials`).
+        // On Linux: AES block function for OCB2 and hashes for certificate
+        // fingerprints (CommonCrypto and CryptoKit on Apple platforms).
+        // Everywhere: RSA, PBKDF2 and AES-CBC for client certificates and
+        // PKCS#12 (`MumbleCredentials`).
         .package(url: "https://github.com/apple/swift-crypto.git", from: "5.0.0"),
     ],
     targets: [
-        // Aus Proto/*.proto erzeugter Code (Scripts/generate-proto.sh).
+        // Code generated from Proto/*.proto (Scripts/generate-proto.sh).
         .target(
             name: "MumbleProto",
             dependencies: [.product(name: "SwiftProtobuf", package: "swift-protobuf")]
         ),
-        // Framing, Nachrichtentypen, Versionskodierung.
+        // Framing, message types, version encoding.
         .target(
             name: "MumbleProtocol",
             dependencies: ["MumbleProto"]
         ),
-        // Server-Zustand: Kanalbaum, Benutzer.
+        // Server state: channel tree, users.
         .target(
             name: "MumbleModel",
             dependencies: ["MumbleProtocol", "MumbleProto"]
         ),
-        // libopus (BSD 3-Clause), unveränderte Quellen aus dem Release in
-        // Sources/COpus/opus, öffentliche Header in Sources/COpus/include.
-        // Gleitkomma-Build ohne SIMD-Spezialcode und ohne DNN-Erweiterungen.
+        // libopus (BSD 3-Clause), unmodified sources from the release in
+        // Sources/COpus/opus, public headers in Sources/COpus/include.
+        // Floating-point build without SIMD-specific code and without DNN extensions.
         .target(
             name: "COpus",
             cSettings: [
@@ -61,30 +61,30 @@ let package = Package(
                 .define("HAVE_LRINTF", to: "1"),
                 .define("HAVE_LRINT", to: "1"),
                 .define("PACKAGE_VERSION", to: "\"1.6.1\""),
-                // Debug ist bewusst unoptimiert; den Hinweis von libopus
-                // dazu unterdrücken. Release (Archiv) übersetzt optimiert.
+                // Debug is deliberately unoptimized; suppress the libopus warning
+                // about it. Release (archive) builds optimized.
                 .define("OPUS_WILL_BE_SLOW", .when(configuration: .debug)),
             ]
         ),
-        // OCB2-AES128 (CryptState) für den Sprachkanal.
+        // OCB2-AES128 (CryptState) for the voice channel.
         .target(
             name: "MumbleCrypto",
             dependencies: [
                 .product(name: "Crypto", package: "swift-crypto", condition: .when(platforms: [.linux])),
-                // Ohne Plattformbedingung: Xcode übernimmt sie sonst für das
-                // ganze Produkt, und MumbleCredentials linkt auf Apple nicht.
-                // Auf Apple nutzt MumbleCrypto weiterhin CommonCrypto.
+                // Without a platform condition: otherwise Xcode applies it to the
+                // whole product, and MumbleCredentials does not link on Apple.
+                // On Apple, MumbleCrypto still uses CommonCrypto.
                 .product(name: "CryptoExtras", package: "swift-crypto"),
             ]
         ),
-        // Opus-Wrapper, Jitterpuffer, Empfang pro Sprecher, Ausgabe über
-        // AVAudioEngine (nur Apple).
+        // Opus wrapper, jitter buffer, per-speaker receiving, output via
+        // AVAudioEngine (Apple only).
         .target(
             name: "MumbleAudio",
             dependencies: ["COpus", "MumbleProtocol"]
         ),
-        // Transport-Abstraktion, Network.framework-Implementierung (nur Apple).
-        // Fingerabdrücke über CryptoKit, unter Linux über swift-crypto.
+        // Transport abstraction, Network.framework implementation (Apple only).
+        // Fingerprints via CryptoKit, on Linux via swift-crypto.
         .target(
             name: "MumbleTransport",
             dependencies: [
@@ -92,15 +92,15 @@ let package = Package(
                 .product(name: "Crypto", package: "swift-crypto", condition: .when(platforms: [.linux])),
             ]
         ),
-        // Fassade für die App: Control-Kanal, Sprachkanal (UDP/Tunnel),
-        // Zustand und Empfang zusammengeführt.
+        // Facade for the app: control channel, voice channel (UDP/tunnel),
+        // state and receiving combined.
         .target(
             name: "MumbleClient",
             dependencies: ["MumbleProto", "MumbleProtocol", "MumbleModel", "MumbleTransport",
                            "MumbleCrypto", "MumbleAudio"]
         ),
-        // Client-Zertifikate: Erzeugen (RSA 2048, selbstsigniert), PKCS#12
-        // lesen und schreiben, Ablage im Schlüsselbund (nur Apple).
+        // Client certificates: generation (RSA 2048, self-signed), reading and
+        // writing PKCS#12, storage in the keychain (Apple only).
         .target(
             name: "MumbleCredentials",
             dependencies: [
@@ -109,7 +109,7 @@ let package = Package(
                 .product(name: "CryptoExtras", package: "swift-crypto"),
             ]
         ),
-        // Sammelmodul für die App.
+        // Umbrella module for the app.
         .target(
             name: "MumbleKit",
             dependencies: ["MumbleProto", "MumbleProtocol", "MumbleModel", "MumbleTransport",

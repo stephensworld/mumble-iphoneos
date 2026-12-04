@@ -3,7 +3,7 @@
 
 import COpus
 
-/// Fehler aus libopus.
+/// Error from libopus.
 public struct OpusError: Error, Sendable, Equatable, CustomStringConvertible {
     public let code: Int32
 
@@ -12,19 +12,19 @@ public struct OpusError: Error, Sendable, Equatable, CustomStringConvertible {
     }
 }
 
-/// Feste Audioparameter des Mumble-Sprachkanals.
+/// Fixed audio parameters of the Mumble voice channel.
 public enum MumbleAudioFormat {
-    /// Abtastrate aller Opus-Streams in Mumble.
+    /// Sample rate of all Opus streams in Mumble.
     public static let sampleRate = 48_000
-    /// 10 ms bei 48 kHz: Zeiteinheit der Frame-Nummern.
+    /// 10 ms at 48 kHz: time unit of the frame numbers.
     public static let samplesPerFrame = 480
-    /// Längstes Opus-Paket: 120 ms.
+    /// Longest Opus packet: 120 ms.
     public static let maxSamplesPerPacket = 5_760
 }
 
-/// Opus-Decoder für einen Sprecher (48 kHz, mono, Float-Ausgabe).
+/// Opus decoder for one speaker (48 kHz, mono, float output).
 ///
-/// Nicht threadsicher; jeder Sprecher hat seinen eigenen Decoder.
+/// Not thread-safe; every speaker has its own decoder.
 public final class OpusDecoder {
     public let sampleRate: Int
     public let channels: Int
@@ -46,7 +46,7 @@ public final class OpusDecoder {
         opus_decoder_destroy(decoder)
     }
 
-    /// Dekodiert ein Paket zu Samples (bei mehreren Kanälen verschränkt).
+    /// Decodes a packet into samples (interleaved for multiple channels).
     public func decode(_ packet: [UInt8]) throws -> [Float] {
         let maxFrames = Int32(MumbleAudioFormat.maxSamplesPerPacket)
         let count = packet.withUnsafeBufferPointer { input in
@@ -58,8 +58,8 @@ public final class OpusDecoder {
         return Array(buffer[0..<(Int(count) * channels)])
     }
 
-    /// Verschleiert ein verlorenes Paket (Packet Loss Concealment).
-    /// - Parameter samples: Länge der Lücke pro Kanal, Vielfaches von 2,5 ms.
+    /// Conceals a lost packet (packet loss concealment).
+    /// - Parameter samples: length of the gap per channel, a multiple of 2.5 ms.
     public func decodeLoss(samples: Int = MumbleAudioFormat.samplesPerFrame) throws -> [Float] {
         let frames = Int32(min(samples, MumbleAudioFormat.maxSamplesPerPacket))
         let count = buffer.withUnsafeMutableBufferPointer { output in
@@ -69,12 +69,12 @@ public final class OpusDecoder {
         return Array(buffer[0..<(Int(count) * channels)])
     }
 
-    /// Setzt den Zustand zurück, etwa zu Beginn einer neuen Übertragung.
+    /// Resets the state, e.g. at the start of a new transmission.
     public func reset() {
         _ = copus_decoder_reset_state(decoder)
     }
 
-    /// Anzahl Samples pro Kanal in einem Paket, ohne es zu dekodieren.
+    /// Number of samples per channel in a packet, without decoding it.
     public static func sampleCount(of packet: [UInt8], sampleRate: Int = MumbleAudioFormat.sampleRate) -> Int? {
         guard !packet.isEmpty else { return nil }
         let count = packet.withUnsafeBufferPointer { input in
@@ -84,7 +84,7 @@ public final class OpusDecoder {
     }
 }
 
-/// Opus-Encoder (48 kHz, Float-Eingabe).
+/// Opus encoder (48 kHz, float input).
 public final class OpusEncoder {
     public enum Application: Sendable {
         case voip
@@ -122,7 +122,7 @@ public final class OpusEncoder {
         opus_encoder_destroy(encoder)
     }
 
-    /// Bitrate in Bit/s.
+    /// Bitrate in bit/s.
     public var bitrate: Int {
         get {
             var value: Int32 = 0
@@ -157,9 +157,9 @@ public final class OpusEncoder {
         _ = copus_encoder_reset_state(encoder)
     }
 
-    /// Kodiert einen Frame. Erlaubte Längen pro Kanal bei 48 kHz: 120, 240,
-    /// 480, 960, 1920, 2880 Samples (2,5 bis 60 ms).
-    /// - Parameter maxBytes: Obergrenze für die Paketgröße.
+    /// Encodes one frame. Allowed lengths per channel at 48 kHz: 120, 240,
+    /// 480, 960, 1920, 2880 samples (2.5 to 60 ms).
+    /// - Parameter maxBytes: upper limit for the packet size.
     public func encode(_ pcm: [Float], maxBytes limit: Int? = nil) throws -> [UInt8] {
         guard !pcm.isEmpty else { throw OpusError(code: OPUS_BAD_ARG) }
         let frameSize = Int32(pcm.count / channels)

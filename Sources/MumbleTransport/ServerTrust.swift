@@ -8,9 +8,9 @@ import CryptoKit
 import Crypto
 #endif
 
-/// Fingerabdrücke von Zertifikaten (Hash über die DER-Kodierung).
+/// Fingerprints of certificates (hash over the DER encoding).
 ///
-/// Format wie im Desktop-Mumble: Großbuchstaben, Bytes durch `:` getrennt.
+/// Format as in desktop Mumble: uppercase letters, bytes separated by `:`.
 public enum CertificateFingerprint {
     public static func sha1(_ der: Data) -> String {
         format(Array(Insecure.SHA1.hash(data: der)))
@@ -27,8 +27,8 @@ public enum CertificateFingerprint {
         }.joined(separator: ":")
     }
 
-    /// Nur die Hex-Ziffern in Großbuchstaben; Trennzeichen und Leerraum
-    /// fallen weg. So passen „ab:cd“, „AB CD“ und „abcd“ zusammen.
+    /// Only the hex digits in uppercase; separators and whitespace are
+    /// dropped. This way "ab:cd", "AB CD" and "abcd" match.
     public static func normalized(_ fingerprint: String) -> String {
         String(fingerprint.uppercased().filter { $0.isHexDigit })
     }
@@ -39,15 +39,15 @@ public enum CertificateFingerprint {
     }
 }
 
-/// Zertifikatskette des Servers, wie sie beim Handshake vorgelegt wurde.
+/// Certificate chain of the server as presented during the handshake.
 public struct ServerCertificateChain: Sendable, Equatable {
     public let host: String
     public let port: UInt16
-    /// DER-kodierte Zertifikate, Server-Zertifikat zuerst.
+    /// DER-encoded certificates, server certificate first.
     public let certificates: [Data]
-    /// Ergebnis der Systemprüfung (Vertrauensanker, Hostname, Gültigkeit).
+    /// Result of the system check (trust anchor, host name, validity).
     public let isTrustedBySystem: Bool
-    /// Begründung des Systems, wenn es der Kette nicht vertraut.
+    /// Reason given by the system if it does not trust the chain.
     public let systemTrustError: String?
 
     public init(host: String, port: UInt16, certificates: [Data],
@@ -61,13 +61,13 @@ public struct ServerCertificateChain: Sendable, Equatable {
 
     public var leaf: Data? { certificates.first }
 
-    /// SHA-1 des Server-Zertifikats (so zeigt es Desktop-Mumble bis 1.4).
+    /// SHA-1 of the server certificate (as desktop Mumble shows it up to 1.4).
     public var sha1Fingerprint: String? { leaf.map(CertificateFingerprint.sha1) }
 
-    /// SHA-256 des Server-Zertifikats.
+    /// SHA-256 of the server certificate.
     public var sha256Fingerprint: String? { leaf.map(CertificateFingerprint.sha256) }
 
-    /// Passt einer der Fingerabdrücke (SHA-1 oder SHA-256) zum Server-Zertifikat?
+    /// Does one of the fingerprints (SHA-1 or SHA-256) match the server certificate?
     public func matches(anyOf fingerprints: some Sequence<String>) -> Bool {
         guard let sha1 = sha1Fingerprint, let sha256 = sha256Fingerprint else { return false }
         return fingerprints.contains {
@@ -76,22 +76,22 @@ public struct ServerCertificateChain: Sendable, Equatable {
     }
 }
 
-/// Entscheidet, ob einem Server-Zertifikat vertraut wird.
+/// Decides whether a server certificate is trusted.
 ///
-/// Eine Kette, die das System als gültig ansieht, wird immer angenommen
-/// (außer bei `.system` gibt es dann nichts zu entscheiden). Für alle
-/// anderen Fälle – bei Mumble-Servern meist selbstsignierte Zertifikate –
-/// entscheidet die Richtlinie anhand des Fingerabdrucks.
+/// A chain the system considers valid is always accepted
+/// (apart from `.system` there is nothing to decide then). For all
+/// other cases – with Mumble servers mostly self-signed certificates –
+/// the policy decides based on the fingerprint.
 public enum ServerTrustPolicy: Sendable {
-    /// Nur Zertifikate, die das System als gültig ansieht.
+    /// Only certificates the system considers valid.
     case system
-    /// Zusätzlich Zertifikate mit einem dieser Fingerabdrücke (SHA-1 oder
-    /// SHA-256, Groß-/Kleinschreibung und Trennzeichen egal).
+    /// Additionally certificates with one of these fingerprints (SHA-1 or
+    /// SHA-256, case and separators do not matter).
     case pinned(Set<String>)
-    /// Der Aufrufer entscheidet, etwa mit einem Dialog. Läuft außerhalb des
-    /// Handshake-Threads; der Handshake wartet auf die Antwort.
+    /// The caller decides, e.g. with a dialog. Runs outside the handshake
+    /// thread; the handshake waits for the answer.
     case askUser(@Sendable (ServerCertificateChain) async -> Bool)
-    /// Jedes Zertifikat annehmen. Nur für Tests.
+    /// Accept any certificate. Tests only.
     case acceptAny
 
     public func evaluate(_ chain: ServerCertificateChain) async -> Bool {
@@ -108,11 +108,10 @@ public enum ServerTrustPolicy: Sendable {
         }
     }
 
-    /// Vertrauen beim ersten Kontakt wie im Desktop-Mumble: Ist für
-    /// Host:Port derselbe Fingerabdruck gespeichert, wird ohne Rückfrage
-    /// verbunden. Sonst wird `ask` mit dem bisher gespeicherten
-    /// Fingerabdruck (nil beim ersten Kontakt) gefragt und eine Zustimmung
-    /// gespeichert.
+    /// Trust on first use as in desktop Mumble: if the same fingerprint is
+    /// stored for host:port, the connection proceeds without asking.
+    /// Otherwise `ask` is called with the previously stored fingerprint
+    /// (nil on first contact), and an approval is stored.
     public static func trustOnFirstUse(
         store: any ServerCertificateStore,
         ask: @escaping @Sendable (_ chain: ServerCertificateChain, _ previousFingerprint: String?) async -> Bool
@@ -128,17 +127,17 @@ public enum ServerTrustPolicy: Sendable {
     }
 }
 
-/// Gespeicherte Vertrauensentscheidungen pro Host:Port (SHA-256).
+/// Stored trust decisions per host:port (SHA-256).
 public protocol ServerCertificateStore: Sendable {
     func fingerprint(host: String, port: UInt16) -> String?
     func setFingerprint(_ fingerprint: String?, host: String, port: UInt16)
 }
 
-/// Ein gespeicherter Server-Fingerabdruck (für die Anzeige in den Einstellungen).
+/// A stored server fingerprint (for display in the settings).
 public struct TrustedServerCertificate: Sendable, Equatable, Identifiable {
     public let host: String
     public let port: UInt16
-    /// SHA-256 des Server-Zertifikats.
+    /// SHA-256 of the server certificate.
     public let fingerprint: String
 
     public init(host: String, port: UInt16, fingerprint: String) {
@@ -150,10 +149,10 @@ public struct TrustedServerCertificate: Sendable, Equatable, Identifiable {
     public var id: String { UserDefaultsCertificateStore.entryKey(host: host, port: port) }
 }
 
-/// Vertrauensentscheidungen in `UserDefaults`, ein Wörterbuch unter einem
-/// Schlüssel: „host:port“ → SHA-256-Fingerabdruck.
+/// Trust decisions in `UserDefaults`, one dictionary under one key:
+/// "host:port" → SHA-256 fingerprint.
 public final class UserDefaultsCertificateStore: ServerCertificateStore, @unchecked Sendable {
-    // UserDefaults ist threadsicher; das Lesen-Ändern-Schreiben schützt `lock`.
+    // UserDefaults is thread-safe; `lock` protects read-modify-write.
     private let defaults: UserDefaults
     private let key: String
     private let lock = NSLock()
@@ -185,7 +184,7 @@ public final class UserDefaultsCertificateStore: ServerCertificateStore, @unchec
         defaults.set(entries, forKey: key)
     }
 
-    /// Alle gespeicherten Einträge, nach Host und Port sortiert.
+    /// All stored entries, sorted by host and port.
     public func allEntries() -> [TrustedServerCertificate] {
         lock.lock()
         let entries = (defaults.dictionary(forKey: key) as? [String: String]) ?? [:]
@@ -196,14 +195,14 @@ public final class UserDefaultsCertificateStore: ServerCertificateStore, @unchec
         .sorted { ($0.host, $0.port) < ($1.host, $1.port) }
     }
 
-    /// Entfernt alle gespeicherten Entscheidungen.
+    /// Removes all stored decisions.
     public func removeAll() {
         lock.lock()
         defer { lock.unlock() }
         defaults.removeObject(forKey: key)
     }
 
-    /// Zerlegt „host:port“ bzw. „[v6-adresse]:port“.
+    /// Splits "host:port" or "[v6-address]:port".
     public static func parseEntryKey(_ entry: String) -> (host: String, port: UInt16)? {
         guard let colon = entry.lastIndex(of: ":"), let port = UInt16(entry[entry.index(after: colon)...]) else {
             return nil

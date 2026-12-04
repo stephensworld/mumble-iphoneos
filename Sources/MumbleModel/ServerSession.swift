@@ -3,11 +3,11 @@
 
 import MumbleProtocol
 
-/// Hält den Zustand einer Serververbindung und verteilt Änderungen.
+/// Holds the state of a server connection and distributes changes.
 ///
-/// Eingehende Control-Nachrichten werden mit `handle(_:)` angewendet.
-/// Beobachter abonnieren Ereignisse (`events()`) oder unveränderliche
-/// Schnappschüsse (`snapshots()`), etwa für ein ViewModel auf dem Main Actor.
+/// Incoming control messages are applied with `handle(_:)`.
+/// Observers subscribe to events (`events()`) or immutable
+/// snapshots (`snapshots()`), e.g. for a view model on the main actor.
 public actor ServerSession {
     public private(set) var state: ServerState
 
@@ -24,7 +24,7 @@ public actor ServerSession {
         for continuation in snapshotContinuations.values { continuation.finish() }
     }
 
-    /// Wendet eine Nachricht an und benachrichtigt die Abonnenten.
+    /// Applies a message and notifies the subscribers.
     @discardableResult
     public func handle(_ message: ControlMessage) -> [ServerEvent] {
         let events = state.apply(message)
@@ -32,7 +32,7 @@ public actor ServerSession {
         return events
     }
 
-    /// Wendet mehrere Nachrichten an; Schnappschüsse werden nur einmal verschickt.
+    /// Applies several messages; snapshots are sent only once.
     @discardableResult
     public func handle<S: Sequence & Sendable>(_ messages: S) -> [ServerEvent] where S.Element == ControlMessage {
         let events = state.apply(messages)
@@ -40,7 +40,7 @@ public actor ServerSession {
         return events
     }
 
-    /// Setzt den Sprechstatus eines Benutzers.
+    /// Sets the talking state of a user.
     @discardableResult
     public func setTalking(_ session: UInt32, _ isTalking: Bool, context: UInt32 = 0) -> [ServerEvent] {
         let events = state.setTalking(session, isTalking, context: context)
@@ -48,13 +48,13 @@ public actor ServerSession {
         return events
     }
 
-    /// Setzt den Zustand zurück, z. B. vor einem neuen Verbindungsaufbau.
+    /// Resets the state, e.g. before a new connection attempt.
     public func reset() {
         state = ServerState()
         for continuation in snapshotContinuations.values { continuation.yield(state) }
     }
 
-    /// Strom aller Ereignisse ab dem Zeitpunkt des Abonnierens.
+    /// Stream of all events from the moment of subscribing.
     public func events(bufferingPolicy: AsyncStream<ServerEvent>.Continuation.BufferingPolicy = .unbounded)
         -> AsyncStream<ServerEvent>
     {
@@ -67,8 +67,8 @@ public actor ServerSession {
         return stream
     }
 
-    /// Strom von Schnappschüsssen; beginnt mit dem aktuellen Zustand und
-    /// behält bei langsamen Lesern nur den neuesten.
+    /// Stream of snapshots; starts with the current state and keeps only the
+    /// newest one for slow readers.
     public func snapshots() -> AsyncStream<ServerState> {
         let (stream, continuation) = AsyncStream.makeStream(of: ServerState.self, bufferingPolicy: .bufferingNewest(1))
         let id = makeSubscriberID()

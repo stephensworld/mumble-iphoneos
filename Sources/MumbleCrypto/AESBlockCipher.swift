@@ -8,11 +8,11 @@ import Crypto
 import CryptoExtras
 #endif
 
-/// AES-128 als reine Blockfunktion (ein 16-Byte-Block, kein Betriebsmodus).
+/// AES-128 as a pure block function (one 16-byte block, no mode of operation).
 ///
-/// Grundbaustein für OCB2. Auf Apple-Plattformen über CommonCrypto (ECB mit
-/// je einem wiederverwendeten Cryptor pro Richtung), sonst über die
-/// AES-Blockfunktion von swift-crypto (BoringSSL).
+/// Building block for OCB2. On Apple platforms via CommonCrypto (ECB with
+/// one reused cryptor per direction), otherwise via the AES block function
+/// of swift-crypto (BoringSSL).
 final class AESBlockCipher {
     static let keySize = 16
     static let blockSize = 16
@@ -24,7 +24,7 @@ final class AESBlockCipher {
     private let key: SymmetricKey
 #endif
 
-    /// - Parameter key: genau 16 Byte.
+    /// - Parameter key: exactly 16 bytes.
     init?(key: [UInt8]) {
         guard key.count == Self.keySize else { return nil }
 #if canImport(CommonCrypto)
@@ -57,12 +57,12 @@ final class AESBlockCipher {
     }
 #endif
 
-    /// Verschlüsselt einen Block.
+    /// Encrypts one block.
     func encrypt(_ block: Block128) -> Block128 {
         transform(block, encrypt: true)
     }
 
-    /// Entschlüsselt einen Block.
+    /// Decrypts one block.
     func decrypt(_ block: Block128) -> Block128 {
         transform(block, encrypt: false)
     }
@@ -95,8 +95,8 @@ final class AESBlockCipher {
     }
 }
 
-/// 128-Bit-Block, als zwei 64-Bit-Hälften in Big-Endian-Lesart (Byte 0 ist
-/// das höchstwertige Byte von `hi`).
+/// 128-bit block as two 64-bit halves read in big endian (byte 0 is the
+/// most significant byte of `hi`).
 struct Block128: Equatable {
     var hi: UInt64
     var lo: UInt64
@@ -108,7 +108,7 @@ struct Block128: Equatable {
         self.lo = lo
     }
 
-    /// Liest 16 Byte ab `offset`; fehlende Bytes werden mit 0 aufgefüllt.
+    /// Reads 16 bytes from `offset`; missing bytes are filled with 0.
     init<C: RandomAccessCollection>(bytes: C, offset: Int = 0, count: Int = 16) where C.Element == UInt8, C.Index == Int {
         var hi: UInt64 = 0
         var lo: UInt64 = 0
@@ -134,7 +134,7 @@ struct Block128: Equatable {
         return result
     }
 
-    /// Byte an Position `index` (0 bis 15).
+    /// Byte at position `index` (0 to 15).
     subscript(byte index: Int) -> UInt8 {
         get {
             index < 8
@@ -160,13 +160,13 @@ struct Block128: Equatable {
         lhs = lhs ^ rhs
     }
 
-    /// Multiplikation mit x in GF(2^128) (OCB: "S2").
+    /// Multiplication by x in GF(2^128) (OCB: "S2").
     var times2: Block128 {
         let carry = hi >> 63
         return Block128(hi: (hi << 1) | (lo >> 63), lo: (lo << 1) ^ (carry * 0x87))
     }
 
-    /// Multiplikation mit x+1 in GF(2^128) (OCB: "S3").
+    /// Multiplication by x+1 in GF(2^128) (OCB: "S3").
     var times3: Block128 {
         self ^ times2
     }

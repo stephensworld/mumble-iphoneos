@@ -6,38 +6,38 @@ import AVFoundation
 import Foundation
 import os
 
-/// Wiedergabe und Aufnahme über eine gemeinsame `AVAudioEngine`.
+/// Playback and recording through a shared `AVAudioEngine`.
 ///
-/// **Wiedergabe:** Jeder Sprecher bekommt einen eigenen `AVAudioPlayerNode`,
-/// die Mischung übernimmt der `mainMixerNode`. Die Frames kommen bereits im
-/// richtigen Takt aus dem `VoiceReceiver`; hier werden sie nur eingereiht.
+/// **Playback:** Every speaker gets its own `AVAudioPlayerNode`; the
+/// `mainMixerNode` does the mixing. The frames already arrive at the
+/// right pace from the `VoiceReceiver`; here they are only scheduled.
 ///
-/// **Aufnahme:** Mit Voice Processing des Systems (Echounterdrückung,
-/// Rauschminderung, AGC). Damit die Echounterdrückung die eigene Wiedergabe
-/// kennt, laufen Aufnahme und Wiedergabe über dieselbe Engine. Im
-/// Echtzeit-Thread wird nur in einen Ringpuffer kopiert (ohne Warten und
-/// ohne Allokation); eine serielle Queue holt alle 5 ms ab, wandelt auf
-/// 48 kHz mono und übergibt an den Empfänger, z. B.
+/// **Recording:** With the system's voice processing (echo cancellation,
+/// noise reduction, AGC). So that echo cancellation knows the own playback,
+/// recording and playback run through the same engine. The real-time
+/// thread only copies into a ring buffer (without waiting and without
+/// allocation); a serial queue collects every 5 ms, converts to 48 kHz
+/// mono and passes it on to the receiver, e.g.
 /// `MumbleClient.processMicrophone(_:)`.
 ///
-/// Audio-Session (iOS): nur Wiedergabe `.playback`; mit Aufnahme
-/// `.playAndRecord` im Modus `.voiceChat` mit Bluetooth (HFP über
-/// `.allowBluetoothHFP` bzw. vor iOS 18 `.allowBluetooth`, dazu A2DP) und
-/// Lautsprecher als Standard. Unterbrechungen (Anruf, Siri) beenden die
-/// Aufnahme und melden das über `events`; danach startet die Engine neu,
-/// wenn das System es erlaubt. Routen- und Formatwechsel bauen die Engine
-/// neu auf.
+/// Audio session (iOS): playback only `.playback`; with recording
+/// `.playAndRecord` in mode `.voiceChat` with Bluetooth (HFP via
+/// `.allowBluetoothHFP` or `.allowBluetooth` before iOS 18, plus A2DP) and
+/// the speaker as default. Interruptions (call, Siri) end the recording
+/// and report it via `events`; afterwards the engine restarts if the
+/// system allows it. Route and format changes rebuild the
+/// engine.
 public actor VoiceAudioEngine {
     public struct Options: Sendable, Equatable {
-        /// Voice Processing (Echounterdrückung, Rauschminderung) bei Aufnahme.
+        /// Voice processing (echo cancellation, noise reduction) when recording.
         public var voiceProcessing: Bool
-        /// Automatische Pegelregelung des Voice Processing.
+        /// Automatic gain control of voice processing.
         public var automaticGainControl: Bool
-        /// Aufnahme über einen `AVAudioSinkNode` (kleine Puffer, geringe
-        /// Latenz). `false` nimmt einen Tap, der Puffer von etwa 100 ms
-        /// liefert, als Ausweg, falls der Sink auf einem Gerät nichts liefert.
+        /// Recording via an `AVAudioSinkNode` (small buffers, low latency).
+        /// `false` uses a tap that delivers buffers of about 100 ms, as a
+        /// fallback in case the sink delivers nothing on a device.
         public var lowLatencyCapture: Bool
-        /// Ohne Kopfhörer über den Lautsprecher statt über die Hörmuschel.
+        /// Without headphones, through the speaker instead of the receiver.
         public var preferSpeaker: Bool
 
         public init(voiceProcessing: Bool = true, automaticGainControl: Bool = true,
@@ -49,41 +49,41 @@ public actor VoiceAudioEngine {
         }
     }
 
-    /// Meldungen für Anzeige und Protokoll.
+    /// Messages for display and log.
     public enum Event: Sendable, Equatable {
         case interruptionBegan
         case interruptionEnded(resumed: Bool)
-        /// Audioweg gewechselt (Grund, neuer Ausgang).
+        /// Audio route changed (reason, new output).
         case routeChanged(reason: String, output: String)
-        /// Engine nach Format- oder Dienstwechsel neu aufgebaut.
+        /// Engine rebuilt after a format or service change.
         case rebuilt
-        /// Aufnahmeformat der Hardware.
+        /// Recording format of the hardware.
         case captureFormat(sampleRate: Double, channels: Int)
         case error(String)
     }
 
-    /// Wartezeit nach einer Konfigurationsänderung, bevor neu aufgebaut
-    /// wird; weitere Änderungen in dieser Zeit fassen sich zusammen.
+    /// Waiting time after a configuration change before rebuilding;
+    /// further changes during this time are combined.
     public static let configurationChangeDelay: Duration = .milliseconds(300)
-    /// Mindestabstand zwischen zwei automatischen Neuaufbauten.
+    /// Minimum interval between two automatic rebuilds.
     public static let minimumRebuildInterval: Duration = .seconds(1)
-    /// Höchstens so viele automatische Neuaufbauten in `rebuildBurstWindow`;
-    /// danach nur noch über `restart()`, damit keine Schleife entsteht.
+    /// At most this many automatic rebuilds within `rebuildBurstWindow`;
+    /// after that only via `restart()`, so that no loop arises.
     public static let maximumRebuildBurst = 3
     public static let rebuildBurstWindow: Duration = .seconds(10)
-    /// So lange nach der eigenen Einrichtung (Voice Processing, Start)
-    /// gelten Konfigurationsänderungen als selbst ausgelöst.
+    /// For this long after our own setup (voice processing, start),
+    /// configuration changes count as self-triggered.
     static let ownChangeGrace: Duration = .milliseconds(500)
 
-    /// Höchstzahl eingereihter, noch nicht gespielter Puffer pro Sprecher.
-    /// Wächst die Warteschlange darüber (Taktdrift), werden Frames verworfen.
+    /// Maximum number of scheduled, not yet played buffers per speaker.
+    /// If the queue grows beyond that (clock drift), frames are discarded.
     public static let maximumQueuedBuffers = 15
 
     public nonisolated let events: AsyncStream<Event>
     public let options: Options
     public private(set) var isRunning = false
     public private(set) var isCapturing = false
-    /// Letzter Fehler beim Starten, für die Anzeige.
+    /// Last error when starting, for display.
     public private(set) var lastError: String?
 
     private var engine = AVAudioEngine()
@@ -98,18 +98,18 @@ public actor VoiceAudioEngine {
     private var sinkNode: AVAudioSinkNode?
     private var volume: Float = 1
     private var interrupted = false
-    /// Läuft während der eigenen Einrichtung; der Beobachter prüft ihn
-    /// synchron auf dem meldenden Thread.
+    /// Runs during our own setup; the observer checks it synchronously
+    /// on the reporting thread.
     private let setupGuard = SetupGuard()
-    /// Entprellter Neuaufbau nach einer Konfigurationsänderung.
+    /// Debounced rebuild after a configuration change.
     private var pendingRebuild: Task<Void, Never>?
-    /// Zeitpunkte der automatischen Neuaufbauten (für Mindestabstand und
-    /// Begrenzung).
+    /// Times of the automatic rebuilds (for minimum interval and
+    /// limit).
     private var automaticRebuilds: [ContinuousClock.Instant] = []
 
-    /// Markiert die eigene Einrichtung der Engine. Konfigurationsänderungen,
-    /// die währenddessen oder kurz danach gemeldet werden (etwa durch
-    /// `setVoiceProcessingEnabled`), lösen keinen Neuaufbau aus.
+    /// Marks our own setup of the engine. Configuration changes reported
+    /// during it or shortly after (e.g. caused by
+    /// `setVoiceProcessingEnabled`) do not trigger a rebuild.
     private final class SetupGuard: @unchecked Sendable {
         private let lock = NSLock()
         private var depth = 0
@@ -138,8 +138,8 @@ public actor VoiceAudioEngine {
         let pending: PendingCounter
     }
 
-    /// Zähler für eingereihte Puffer; der Abschluss-Callback läuft auf einem
-    /// Thread von AVFoundation.
+    /// Counter for scheduled buffers; the completion callback runs on a
+    /// thread of AVFoundation.
     private final class PendingCounter: @unchecked Sendable {
         private let lock = NSLock()
         private var value = 0
@@ -151,7 +151,7 @@ public actor VoiceAudioEngine {
 
     public init(options: Options = Options()) {
         self.options = options
-        // Mumble arbeitet durchgehend mit 48 kHz mono.
+        // Mumble works with 48 kHz mono throughout.
         playbackFormat = AVAudioFormat(standardFormatWithSampleRate: Double(MumbleAudioFormat.sampleRate),
                                        channels: 1)!
         (events, eventContinuation) = AsyncStream.makeStream(of: Event.self, bufferingPolicy: .bufferingNewest(32))
@@ -161,7 +161,7 @@ public actor VoiceAudioEngine {
         eventContinuation.finish()
     }
 
-    /// Fragt die Mikrofon-Berechtigung ab (beim ersten Mal mit Dialog).
+    /// Requests the microphone permission (with a dialog the first time).
     public static func requestRecordPermission() async -> Bool {
 #if os(iOS)
         switch AVAudioApplication.shared.recordPermission {
@@ -178,10 +178,10 @@ public actor VoiceAudioEngine {
 #endif
     }
 
-    // MARK: Wiedergabe
+    // MARK: Playback
 
-    /// Startet die Engine und spielt alle Frames aus `frames` ab, bis
-    /// `stop()` aufgerufen wird.
+    /// Starts the engine and plays all frames from `frames` until
+    /// `stop()` is called.
     public func start(playing frames: AsyncStream<DecodedVoiceFrame>) throws {
         observeNotifications()
         try startEngine()
@@ -194,11 +194,11 @@ public actor VoiceAudioEngine {
         }
     }
 
-    /// Wechselt die Quelle der Wiedergabe, etwa nach einem Neuaufbau der
-    /// Verbindung. Engine, Aufnahme und Audio-Session laufen weiter; das
-    /// hält die App im Hintergrund am Leben, während neu verbunden wird.
-    /// Die Player der bisherigen Sprecher werden entfernt (die Sitzungs-
-    /// nummern gelten nur für eine Verbindung).
+    /// Switches the playback source, e.g. after the connection was
+    /// re-established. Engine, recording and audio session keep running;
+    /// this keeps the app alive in the background while reconnecting.
+    /// The players of the previous speakers are removed (session numbers
+    /// are only valid for one connection).
     public func replacePlayback(with frames: AsyncStream<DecodedVoiceFrame>) {
         consumeTask?.cancel()
         for session in Array(players.keys) { removeSpeaker(session) }
@@ -210,7 +210,7 @@ public actor VoiceAudioEngine {
         }
     }
 
-    /// Hält Wiedergabe und Aufnahme an und gibt die Audio-Session frei.
+    /// Stops playback and recording and releases the audio session.
     public func stop() {
         consumeTask?.cancel()
         consumeTask = nil
@@ -224,8 +224,8 @@ public actor VoiceAudioEngine {
         tearDownGraph()
         engine.stop()
         isRunning = false
-        // Sonst bliebe startCapture() nach erneutem start(playing:) am
-        // Guard hängen und die Aufnahme liefe nie wieder an.
+        // Otherwise startCapture() would get stuck at the guard after another
+        // start(playing:), and recording would never start again.
         isCapturing = false
         interrupted = false
 #if os(iOS)
@@ -233,25 +233,25 @@ public actor VoiceAudioEngine {
 #endif
     }
 
-    /// Gesamtlautstärke der Wiedergabe (0…1).
+    /// Overall playback volume (0…1).
     public func setVolume(_ volume: Float) {
         self.volume = max(0, min(1, volume))
         engine.mainMixerNode.outputVolume = self.volume
     }
 
-    /// Entfernt den Player eines Sprechers, etwa wenn er den Server verlässt.
+    /// Removes the player of a speaker, e.g. when they leave the server.
     public func removeSpeaker(_ session: UInt32) {
         guard let player = players.removeValue(forKey: session) else { return }
         player.node.stop()
         engine.detach(player.node)
     }
 
-    // MARK: Aufnahme
+    // MARK: Recording
 
-    /// Startet die Aufnahme. `handler` bekommt 48-kHz-Mono-Samples in
-    /// Stücken von einigen Millisekunden, immer von derselben seriellen
-    /// Queue. `stopped` wird gerufen, wenn die Aufnahme endet (auch durch
-    /// eine Unterbrechung), damit eine laufende Übertragung sauber endet.
+    /// Starts recording. `handler` receives 48 kHz mono samples in chunks of
+    /// a few milliseconds, always from the same serial queue. `stopped` is
+    /// called when recording ends (also through an interruption), so that an
+    /// ongoing transmission ends cleanly.
     public func startCapture(_ handler: @escaping @Sendable ([Float]) -> Void,
                              stopped: @escaping @Sendable () -> Void = {}) throws {
         observeNotifications()
@@ -267,7 +267,7 @@ public actor VoiceAudioEngine {
         }
     }
 
-    /// Beendet die Aufnahme; die Wiedergabe läuft weiter.
+    /// Ends recording; playback continues.
     public func stopCapture() {
         guard isCapturing else { return }
         stopCaptureInternal(notify: true)
@@ -277,13 +277,13 @@ public actor VoiceAudioEngine {
         try? rebuildEngine()
     }
 
-    // MARK: Intern: Engine
+    // MARK: Internal: engine
 
     private func configureSession() throws {
 #if os(iOS)
         let session = AVAudioSession.sharedInstance()
         if isCapturing {
-            // HFP für Headsets mit Mikrofon, A2DP für reine Wiedergabe.
+            // HFP for headsets with a microphone, A2DP for playback only.
             var options: AVAudioSession.CategoryOptions = [Self.bluetoothHFP, .allowBluetoothA2DP]
             if self.options.preferSpeaker { options.insert(.defaultToSpeaker) }
             try session.setCategory(.playAndRecord, mode: .voiceChat, options: options)
@@ -297,15 +297,15 @@ public actor VoiceAudioEngine {
     }
 
 #if os(iOS)
-    /// Bluetooth-Headsets mit Mikrofon (HFP). Ab iOS 18 unter dem neuen
-    /// Namen `.allowBluetoothHFP`; `.allowBluetooth` ist abgekündigt.
+    /// Bluetooth headsets with a microphone (HFP). Since iOS 18 under the new
+    /// name `.allowBluetoothHFP`; `.allowBluetooth` is deprecated.
     private static var bluetoothHFP: AVAudioSession.CategoryOptions {
 #if compiler(>=6.2)
-        // Den neuen Namen kennt erst das SDK von Xcode 26.
+        // Only the SDK of Xcode 26 knows the new name.
         if #available(iOS 18.0, *) { return .allowBluetoothHFP }
 #endif
-        // iOS 17: derselbe Wert wie `.allowBluetooth` (0x4), ohne Warnung
-        // wegen der Abkündigung.
+        // iOS 17: the same value as `.allowBluetooth` (0x4), without a
+        // deprecation warning.
         return AVAudioSession.CategoryOptions(rawValue: 0x4)
     }
 #endif
@@ -316,7 +316,7 @@ public actor VoiceAudioEngine {
         do {
             try configureSession()
             if isCapturing { try setUpCapture() }
-            // Zugriff auf den Mixer verbindet ihn mit dem Ausgang.
+            // Accessing the mixer connects it to the output.
             engine.mainMixerNode.outputVolume = volume
             engine.prepare()
             try engine.start()
@@ -330,8 +330,8 @@ public actor VoiceAudioEngine {
         }
     }
 
-    /// Baut die Engine neu auf (neues Objekt): nötig, um Voice Processing
-    /// ein- oder auszuschalten und nach Format- oder Dienstwechseln.
+    /// Rebuilds the engine (new object): needed to turn voice processing
+    /// on or off and after format or service changes.
     private func rebuildEngine() throws {
         pendingRebuild?.cancel()
         pendingRebuild = nil
@@ -340,7 +340,7 @@ public actor VoiceAudioEngine {
         engine.stop()
         engine = AVAudioEngine()
         isRunning = false
-        // Beobachter hängen am Engine-Objekt; neu anmelden.
+        // Observers are attached to the engine object; register again.
         for observer in observers { NotificationCenter.default.removeObserver(observer) }
         observers.removeAll()
         observeNotifications()
@@ -362,8 +362,8 @@ public actor VoiceAudioEngine {
 
     private func setUpCapture() throws {
         guard let handler = captureHandler else { return }
-        // Nie zwei Abnehmer gleichzeitig: Reste einer früheren Einrichtung
-        // entfernen.
+        // Never two consumers at the same time: remove leftovers of an
+        // earlier setup.
         stopCaptureInternal(notify: false)
         if let sinkNode {
             engine.detach(sinkNode)
@@ -371,12 +371,12 @@ public actor VoiceAudioEngine {
         }
         let input = engine.inputNode
         if options.voiceProcessing {
-            // Muss vor dem Start geschehen; schaltet auch den Ausgang auf
-            // Voice Processing, damit das eigene Echo bekannt ist.
+            // Must happen before the start; also switches the output to voice
+            // processing so that the own echo is known.
             try input.setVoiceProcessingEnabled(true)
             input.isVoiceProcessingBypassed = false
             input.isVoiceProcessingAGCEnabled = options.automaticGainControl
-            // Andere Audioquellen nur minimal absenken.
+            // Duck other audio sources only minimally.
             input.voiceProcessingOtherAudioDuckingConfiguration =
                 AVAudioVoiceProcessingOtherAudioDuckingConfiguration(enableAdvancedDucking: false, duckingLevel: .min)
         }
@@ -407,16 +407,16 @@ public actor VoiceAudioEngine {
         if notify { captureStopped?() }
     }
 
-    // MARK: Intern: Wiedergabe
+    // MARK: Internal: playback
 
     private func schedule(_ frame: DecodedVoiceFrame) {
         guard !frame.samples.isEmpty, !interrupted else { return }
         if !engine.isRunning {
-            // Angehalten (etwa nach einer Unterbrechung ohne Fortsetzung):
-            // Frame verwerfen. Steht kein Neuaufbau an, die Engine sauber
-            // neu aufbauen – nie nur startEngine(), das bei laufender
-            // Aufnahme einen zweiten Sink anhängen würde. Mindestabstand
-            // und Höchstzahl wie bei Konfigurationsänderungen.
+            // Stopped (e.g. after an interruption without resumption):
+            // discard the frame. If no rebuild is pending, rebuild the engine
+            // cleanly – never just startEngine(), which would attach a second
+            // sink while recording is running. Minimum interval and maximum
+            // count as for configuration changes.
             guard pendingRebuild == nil, allowAutomaticRebuild() else { return }
             if isCapturing { captureStopped?() }
             guard (try? rebuildEngine()) != nil, engine.isRunning else { return }
@@ -442,8 +442,8 @@ public actor VoiceAudioEngine {
         }
     }
 
-    /// Außerhalb des Actors erzeugt, damit der Block nicht als
-    /// actor-gebunden gilt (er läuft auf einem Thread von AVFoundation).
+    /// Created outside the actor so that the block does not count as
+    /// actor-isolated (it runs on a thread of AVFoundation).
     private nonisolated static func completion(for pending: PendingCounter) -> @Sendable () -> Void {
         { pending.decrement() }
     }
@@ -458,12 +458,12 @@ public actor VoiceAudioEngine {
         return player
     }
 
-    // MARK: Intern: Benachrichtigungen
+    // MARK: Internal: notifications
 
     private func observeNotifications() {
         guard observers.isEmpty else { return }
         let center = NotificationCenter.default
-        // Geräte- oder Formatwechsel hält die Engine an.
+        // A device or format change stops the engine.
         observers.append(center.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine,
                                             queue: nil, using: Self.configurationHandler(self, guard: setupGuard)))
 #if os(iOS)
@@ -476,8 +476,8 @@ public actor VoiceAudioEngine {
 #endif
     }
 
-    /// Beobachter-Blöcke entstehen außerhalb des Actors, damit sie nicht
-    /// als actor-gebunden gelten; sie laufen auf beliebigen Threads.
+    /// Observer blocks are created outside the actor so that they do not
+    /// count as actor-isolated; they run on arbitrary threads.
     private nonisolated static func handler(
         _ engine: VoiceAudioEngine,
         _ action: @escaping @Sendable (VoiceAudioEngine) async -> Void
@@ -488,10 +488,10 @@ public actor VoiceAudioEngine {
         }
     }
 
-    /// Verwirft Meldungen aus der eigenen Einrichtung sofort (synchron auf
-    /// dem meldenden Thread) und merkt sich, zu welcher Engine die Meldung
-    /// gehört, damit verspätete Meldungen einer ersetzten Engine nichts
-    /// auslösen.
+    /// Discards notifications from our own setup immediately (synchronously
+    /// on the reporting thread) and remembers which engine the notification
+    /// belongs to, so that late notifications of a replaced engine do not
+    /// trigger anything.
     private nonisolated static func configurationHandler(
         _ engine: VoiceAudioEngine, guard setupGuard: SetupGuard
     ) -> @Sendable (Notification) -> Void {
@@ -539,7 +539,7 @@ public actor VoiceAudioEngine {
     private func interruption(began: Bool, shouldResume: Bool) {
         if began {
             interrupted = true
-            // Die Engine ist bereits angehalten; laufende Übertragung beenden.
+            // The engine is already stopped; end the ongoing transmission.
             stopCaptureInternal(notify: true)
             for player in players.values { player.node.stop() }
             isRunning = false
@@ -557,10 +557,10 @@ public actor VoiceAudioEngine {
     }
 #endif
 
-    /// Neues Format nach Routenwechsel: Graph mit passendem Aufnahmeformat
-    /// neu aufbauen. Entprellt: Mehrere Meldungen kurz hintereinander
-    /// führen zu einem Neuaufbau, frühestens `minimumRebuildInterval` nach
-    /// dem letzten.
+    /// New format after a route change: rebuild the graph with a matching
+    /// recording format. Debounced: several notifications in quick succession
+    /// lead to one rebuild, at the earliest `minimumRebuildInterval` after
+    /// the last one.
     private func configurationChanged(engineID: ObjectIdentifier) {
         guard engineID == ObjectIdentifier(engine), !setupGuard.isQuiet,
               !interrupted, consumeTask != nil || isCapturing else { return }
@@ -581,23 +581,23 @@ public actor VoiceAudioEngine {
         guard !Task.isCancelled else { return }
         pendingRebuild = nil
         guard !interrupted, consumeTask != nil || isCapturing else { return }
-        // Läuft die Engine noch, war es keine Änderung, die sie angehalten
-        // hat (etwa die eigene Voice-Processing-Aktivierung): nichts tun.
+        // If the engine is still running, it was not a change that stopped it
+        // (e.g. our own voice processing activation): do nothing.
         guard !engine.isRunning else { return }
         guard allowAutomaticRebuild() else { return }
         if isCapturing { captureStopped?() }
         if (try? rebuildEngine()) != nil { eventContinuation.yield(.rebuilt) }
     }
 
-    /// Mindestabstand und Höchstzahl automatischer Neuaufbauten; vermerkt
-    /// den Neuaufbau, wenn er erlaubt ist.
+    /// Minimum interval and maximum number of automatic rebuilds; records
+    /// the rebuild if it is allowed.
     private func allowAutomaticRebuild() -> Bool {
         let now = ContinuousClock.now
         automaticRebuilds.removeAll { now - $0 > Self.rebuildBurstWindow }
         if let last = automaticRebuilds.last, now - last < Self.minimumRebuildInterval { return false }
         guard automaticRebuilds.count < Self.maximumRebuildBurst else {
             if automaticRebuilds.count == Self.maximumRebuildBurst {
-                automaticRebuilds.append(now)   // nur einmal melden
+                automaticRebuilds.append(now)   // report only once
                 eventContinuation.yield(.error("Audio-Engine wiederholt neu aufgebaut; bitte neu starten"))
             }
             return false
@@ -612,8 +612,8 @@ public actor VoiceAudioEngine {
         if (try? rebuildEngine()) != nil { eventContinuation.yield(.rebuilt) }
     }
 
-    /// Mögliche Lösung, nachdem die Aufnahme nicht startete oder nach einer
-    /// Unterbrechung ohne automatische Fortsetzung.
+    /// Possible remedy after recording did not start or after an
+    /// interruption without automatic resumption.
     public func restart() throws {
         interrupted = false
         automaticRebuilds.removeAll()
@@ -621,25 +621,25 @@ public actor VoiceAudioEngine {
     }
 }
 
-/// Fehler der Aufnahme.
+/// Recording error.
 public enum CaptureError: Error, Sendable, Equatable {
-    /// Kein Mikrofon verfügbar (Format ohne Kanäle).
+    /// No microphone available (format without channels).
     case noInput
-    /// Wandlung auf 48 kHz nicht möglich.
+    /// Conversion to 48 kHz not possible.
     case converterUnavailable
 }
 
-/// Weg der Aufnahme vom Echtzeit-Thread zur Kodierung.
+/// Path of the recording from the real-time thread to encoding.
 ///
-/// Der Echtzeit-Thread kopiert Kanal 0 in einen Ringpuffer. Ist die Sperre
-/// gerade belegt, wird der Block verworfen statt zu warten. Eine serielle
-/// Queue liest alle 5 ms aus, wandelt mit `AVAudioConverter` auf 48 kHz und
-/// ruft den Empfänger.
+/// The real-time thread copies channel 0 into a ring buffer. If the lock
+/// is currently taken, the block is discarded instead of waiting. A serial
+/// queue reads it out every 5 ms, converts to 48 kHz with `AVAudioConverter`
+/// and calls the receiver.
 final class CapturePipeline: @unchecked Sendable {
     private let capacity: Int
     private let storage: UnsafeMutablePointer<Float>
     private let lock: UnsafeMutablePointer<os_unfair_lock>
-    // Durch `lock` geschützt.
+    // Protected by `lock`.
     private var readIndex = 0
     private var count = 0
     private var dropped = 0
@@ -703,9 +703,9 @@ final class CapturePipeline: @unchecked Sendable {
         }
     }
 
-    // MARK: Echtzeit-Seite
+    // MARK: Real-time side
 
-    /// Kopiert Samples in den Ringpuffer; wartet nie.
+    /// Copies samples into the ring buffer; never waits.
     private func write(_ source: UnsafePointer<Float>, frames: Int) {
         guard os_unfair_lock_trylock(lock) else {
             dropped &+= 1
@@ -723,9 +723,9 @@ final class CapturePipeline: @unchecked Sendable {
         os_unfair_lock_unlock(lock)
     }
 
-    /// Block für `AVAudioSinkNode` (läuft im Echtzeit-Thread).
+    /// Block for `AVAudioSinkNode` (runs on the real-time thread).
     func makeSinkBlock() -> AVAudioSinkNodeReceiverBlock {
-        // Hält die Pipeline, solange der Sink-Knoten besteht.
+        // Keeps the pipeline alive as long as the sink node exists.
         { [self] _, frameCount, audioBufferList in
             let buffers = UnsafeMutableAudioBufferListPointer(UnsafeMutablePointer(mutating: audioBufferList))
             guard let first = buffers.first, let data = first.mData else { return noErr }
@@ -734,7 +734,7 @@ final class CapturePipeline: @unchecked Sendable {
             if channels == 1 {
                 self.write(samples, frames: Int(frameCount))
             } else {
-                // Verschränkt: nur Kanal 0, ohne Zwischenpuffer.
+                // Interleaved: only channel 0, without an intermediate buffer.
                 for frame in 0..<Int(frameCount) {
                     self.write(samples + frame * channels, frames: 1)
                 }
@@ -743,7 +743,7 @@ final class CapturePipeline: @unchecked Sendable {
         }
     }
 
-    /// Block für `installTap` (läuft auf einem Thread von AVFoundation).
+    /// Block for `installTap` (runs on a thread of AVFoundation).
     func makeTapBlock() -> AVAudioNodeTapBlock {
         { [weak self] buffer, _ in
             guard let self, let channel = buffer.floatChannelData?[0] else { return }
@@ -756,7 +756,7 @@ final class CapturePipeline: @unchecked Sendable {
         }
     }
 
-    // MARK: Queue-Seite
+    // MARK: Queue side
 
     private func drain() {
         os_unfair_lock_lock(lock)
@@ -781,7 +781,7 @@ final class CapturePipeline: @unchecked Sendable {
         let ratio = outputFormat.sampleRate / inputFormat.sampleRate
         let capacity = AVAudioFrameCount(Double(samples.count) * ratio) + 64
         guard let outBuffer = AVAudioPCMBuffer(pcmFormat: outputFormat, frameCapacity: capacity) else { return }
-        // Der Block wird nur synchron innerhalb von convert gerufen.
+        // The block is only called synchronously within convert.
         nonisolated(unsafe) let input = inBuffer
         nonisolated(unsafe) var supplied = false
         var error: NSError?

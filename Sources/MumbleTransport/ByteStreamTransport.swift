@@ -1,28 +1,28 @@
 // Copyright (C) 2026 Stephan Eichmeier, DL4STE
 // SPDX-License-Identifier: BSD-3-Clause
 
-/// Zuverlässiger, verschlüsselter Bytestrom zum Server (TLS über TCP).
+/// Reliable, encrypted byte stream to the server (TLS over TCP).
 ///
-/// Implementierungen: `NetworkTransport` (Network.framework, nur Apple),
-/// `InMemoryTransport` (Tests, Vorschauen). Das Framing liegt darüber in
-/// `ControlConnection`; ein Transport kennt nur Bytes.
+/// Implementations: `NetworkTransport` (Network.framework, Apple only),
+/// `InMemoryTransport` (tests, previews). Framing sits on top of it in
+/// `ControlConnection`; a transport only knows bytes.
 public protocol ByteStreamTransport: Sendable {
-    /// Baut die Verbindung auf und kehrt zurück, sobald Daten gesendet
-    /// werden können (TLS-Handshake abgeschlossen).
+    /// Establishes the connection and returns as soon as data can be
+    /// sent (TLS handshake completed).
     func connect() async throws
 
-    /// Sendet Bytes. Kehrt zurück, wenn der Transport sie übernommen hat.
+    /// Sends bytes. Returns when the transport has taken them over.
     func send(_ bytes: [UInt8]) async throws
 
-    /// Empfangene Daten in beliebig großen Stücken. Endet beim Schließen
-    /// der Verbindung, mit Fehler bei einem Abbruch. Nur ein Leser.
+    /// Received data in chunks of any size. Ends when the connection is
+    /// closed, with an error if it is aborted. Single reader only.
     var incoming: AsyncThrowingStream<[UInt8], any Error> { get }
 
-    /// Schließt die Verbindung. Mehrfaches Aufrufen ist erlaubt.
+    /// Closes the connection. Calling it more than once is allowed.
     func close() async
 
-    /// Vom Server vorgelegte Zertifikatskette, sobald bekannt; nil bei
-    /// Transporten ohne TLS-Prüfung.
+    /// Certificate chain presented by the server, once known; nil for
+    /// transports without TLS verification.
     var serverCertificate: ServerCertificateChain? { get }
 }
 
@@ -30,14 +30,14 @@ extension ByteStreamTransport {
     public var serverCertificate: ServerCertificateChain? { nil }
 }
 
-/// Fehler auf Transportebene.
+/// Error on the transport level.
 public enum TransportError: Error, Sendable, Equatable {
     case notConnected
     case alreadyConnected
     case closed
     case connectionFailed(String)
-    /// Die Vertrauensrichtlinie hat das Zertifikat abgelehnt;
-    /// `fingerprint` ist der SHA-256 des Server-Zertifikats.
+    /// The trust policy rejected the certificate;
+    /// `fingerprint` is the SHA-256 of the server certificate.
     case serverCertificateRejected(fingerprint: String)
 }
 

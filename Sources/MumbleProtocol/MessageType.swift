@@ -1,10 +1,10 @@
 // Copyright (C) 2026 Stephan Eichmeier, DL4STE
 // SPDX-License-Identifier: BSD-3-Clause
 
-/// Typkennung einer Control-Nachricht im TCP-Header.
+/// Type identifier of a control message in the TCP header.
 ///
-/// Die Nummern entsprechen der Reihenfolge der Nachrichten in `Mumble.proto`
-/// (siehe `src/Message.h` im Mumble-Quellbaum).
+/// The numbers follow the order of the messages in `Mumble.proto`
+/// (see `src/Message.h` in the Mumble source tree).
 public enum MessageType: UInt16, CaseIterable, Sendable, CustomStringConvertible {
     case version = 0
     case udpTunnel = 1

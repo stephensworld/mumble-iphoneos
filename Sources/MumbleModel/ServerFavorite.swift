@@ -3,7 +3,7 @@
 
 import Foundation
 
-/// Host und Port eines Servers.
+/// Host and port of a server.
 public struct ServerAddress: Sendable, Hashable, CustomStringConvertible {
     public static let defaultPort: UInt16 = 64738
 
@@ -15,8 +15,8 @@ public struct ServerAddress: Sendable, Hashable, CustomStringConvertible {
         self.port = port
     }
 
-    /// Liest „host“, „host:port“, „[2001:db8::1]:port“, eine nackte
-    /// IPv6-Adresse oder eine `mumble://`-Adresse.
+    /// Reads "host", "host:port", "[2001:db8::1]:port", a bare
+    /// IPv6 address or a `mumble://` address.
     public init?(parsing text: String, defaultPort: UInt16 = ServerAddress.defaultPort) {
         var rest = Substring(text.trimmingCharacters(in: .whitespacesAndNewlines))
         if rest.lowercased().hasPrefix("mumble://") {
@@ -45,23 +45,23 @@ public struct ServerAddress: Sendable, Hashable, CustomStringConvertible {
         self.init(host: String(host), port: port)
     }
 
-    /// Nicht leer, ohne Leerraum, Schrägstriche oder Klammern.
+    /// Not empty, without whitespace, slashes or brackets.
     static func isPlausibleHost(_ host: Substring) -> Bool {
         !host.isEmpty && !host.contains { $0.isWhitespace || "/\\@[]?#".contains($0) }
     }
 
-    /// Für die Anzeige: Port nur, wenn er vom Standard abweicht.
+    /// For display: port only if it differs from the default.
     public var description: String {
         let host = self.host.contains(":") ? "[\(self.host)]" : self.host
         return port == Self.defaultPort ? host : "\(host):\(port)"
     }
 }
 
-/// Fehler beim Lesen einer `mumble://`-Adresse.
+/// Error while reading a `mumble://` address.
 public enum MumbleURLError: Error, Sendable, Equatable, CustomStringConvertible {
-    /// Kein `mumble://`-Link oder kein Host.
+    /// Not a `mumble://` link, or no host.
     case notMumbleURL
-    /// Port außerhalb von 1…65535.
+    /// Port outside of 1…65535.
     case invalidPort(Int)
 
     public var description: String {
@@ -72,21 +72,21 @@ public enum MumbleURLError: Error, Sendable, Equatable, CustomStringConvertible 
     }
 }
 
-/// Inhalt einer `mumble://`-Adresse (`mumble://name@host:port/kanal/unterkanal`).
+/// Content of a `mumble://` address (`mumble://name@host:port/channel/subchannel`).
 public struct MumbleURL: Sendable, Equatable {
     public var address: ServerAddress
     public var username: String?
     public var password: String?
-    /// Kanalpfad unter der Wurzel.
+    /// Channel path below the root.
     public var channelPath: [String]
 
-    /// `nil` bei jedem Fehler; Einzelheiten liefert `init(validating:)`.
+    /// `nil` on any error; `init(validating:)` provides the details.
     public init?(_ string: String) {
         guard let url = try? MumbleURL(validating: string) else { return nil }
         self = url
     }
 
-    /// Liest die Adresse; ein ungültiger Port wird gemeldet, nicht ersetzt.
+    /// Reads the address; an invalid port is reported, not replaced.
     public init(validating string: String) throws(MumbleURLError) {
         guard let components = URLComponents(string: string), components.scheme?.lowercased() == "mumble",
               var host = components.host, !host.isEmpty else { throw .notMumbleURL }
@@ -103,16 +103,16 @@ public struct MumbleURL: Sendable, Equatable {
     }
 }
 
-/// Ein Eintrag der Serverliste als Wertetyp. Die App speichert ihn mit
-/// SwiftData, das Passwort im Schlüsselbund.
+/// An entry of the server list as a value type. The app stores it with
+/// SwiftData, the password in the keychain.
 public struct ServerFavorite: Sendable, Equatable, Codable {
     public var name: String
     public var host: String
     public var port: UInt16
     public var username: String
-    /// SHA-1 des Client-Zertifikats; `nil` heißt: Standardzertifikat.
+    /// SHA-1 of the client certificate; `nil` means: default certificate.
     public var certificateHash: String?
-    /// Zugriffstoken für Kanäle mit Token-Schutz.
+    /// Access tokens for token-protected channels.
     public var accessTokens: [String]
 
     public init(name: String = "", host: String = "", port: UInt16 = ServerAddress.defaultPort,
@@ -125,7 +125,7 @@ public struct ServerFavorite: Sendable, Equatable, Codable {
         self.accessTokens = accessTokens
     }
 
-    /// Aus einer `mumble://`-Adresse.
+    /// From a `mumble://` address.
     public init(url: MumbleURL) {
         self.init(name: url.address.host, host: url.address.host, port: url.address.port,
                   username: url.username ?? "")
@@ -133,14 +133,14 @@ public struct ServerFavorite: Sendable, Equatable, Codable {
 
     public var address: ServerAddress { ServerAddress(host: host, port: port) }
 
-    /// Name für die Liste: eigener Name, sonst die Adresse.
+    /// Name for the list: own name, otherwise the address.
     public var displayName: String {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.isEmpty ? address.description : trimmed
     }
 
-    /// Mit bereinigten Eingaben: Leerraum entfernt, „host:port“ im Feld
-    /// Adresse aufgeteilt, leere Token entfernt.
+    /// With cleaned-up input: whitespace removed, "host:port" in the address
+    /// field split up, empty tokens removed.
     public func normalized() -> ServerFavorite {
         var result = self
         result.name = name.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -157,7 +157,7 @@ public struct ServerFavorite: Sendable, Equatable, Codable {
         return result
     }
 
-    /// Grund, warum der Eintrag nicht gespeichert werden kann; `nil` wenn gültig.
+    /// Reason why the entry cannot be saved; `nil` if valid.
     public var validationError: String? {
         let favorite = normalized()
         if favorite.host.isEmpty { return "Adresse fehlt" }

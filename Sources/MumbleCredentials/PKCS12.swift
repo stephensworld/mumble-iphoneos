@@ -5,46 +5,46 @@ import Crypto
 import CryptoExtras
 import Foundation
 
-/// Fehler beim Lesen oder Schreiben einer PKCS#12-Datei.
+/// Error while reading or writing a PKCS#12 file.
 public enum PKCS12Error: Error, Sendable, Equatable {
-    /// Integritätsprüfung fehlgeschlagen: meist ein falsches Passwort.
+    /// Integrity check failed: usually a wrong password.
     case wrongPassword
-    /// Verfahren wird nicht unterstützt (OID).
+    /// Scheme is not supported (OID).
     case unsupportedAlgorithm(String)
     case noPrivateKey
     case noCertificate
-    /// Kein Zertifikat passt zum privaten Schlüssel.
+    /// No certificate matches the private key.
     case keyDoesNotMatchCertificate
-    /// Nur RSA-Schlüssel werden unterstützt.
+    /// Only RSA keys are supported.
     case unsupportedKeyType
-    /// Datei ohne MAC, aber mit Passwort: Integrität nicht prüfbar.
+    /// File without MAC but with a password: integrity cannot be checked.
     case missingIntegrityCheck
-    /// Iterationszahl außerhalb von `PKCS12.supportedIterations`.
+    /// Iteration count outside of `PKCS12.supportedIterations`.
     case unsupportedIterationCount(Int)
     case malformed
 }
 
-/// PKCS#12 (RFC 7292) für Client-Identitäten.
+/// PKCS#12 (RFC 7292) for client identities.
 ///
-/// Geschrieben wird im Aufbau wie von OpenSSL 3 standardmäßig: Zertifikat
-/// und Schlüssel mit PBES2 (PBKDF2-HMAC-SHA256, AES-256-CBC), Integrität
-/// über HMAC-SHA256 mit dem PKCS#12-Schlüsselableitungsverfahren, aber mit
-/// mehr Iterationen und 16 Byte MAC-Salz. Gelesen werden
-/// PBES2 mit AES und HMAC-SHA1/-SHA256/-SHA384/-SHA512, ältere Verfahren
-/// (3DES, RC2) nicht; die übernimmt auf Apple-Geräten das System.
+/// Written in the same structure OpenSSL 3 uses by default: certificate
+/// and key with PBES2 (PBKDF2-HMAC-SHA256, AES-256-CBC), integrity
+/// via HMAC-SHA256 with the PKCS#12 key derivation scheme, but with
+/// more iterations and a 16-byte MAC salt. Read are
+/// PBES2 with AES and HMAC-SHA1/-SHA256/-SHA384/-SHA512; older schemes
+/// (3DES, RC2) are not, the system handles those on Apple devices.
 public enum PKCS12 {
-    /// 600 000 Runden PBKDF2-HMAC-SHA256 wie von OWASP (2023) empfohlen; das
-    /// kostet beim Import oder Export einmalig Bruchteile einer Sekunde und
-    /// gilt ebenso für den MAC, der sonst der billigere Angriffsweg wäre.
+    /// 600,000 rounds of PBKDF2-HMAC-SHA256 as recommended by OWASP (2023); this
+    /// costs a fraction of a second once on import or export and applies to
+    /// the MAC as well, which would otherwise be the cheaper way to attack.
     public static let defaultIterations = 600_000
-    /// Beim Lesen erlaubte Iterationszahlen für PBKDF2 und den MAC. Mehr
-    /// wäre nur ein Mittel, das Gerät minutenlang zu beschäftigen (oder bei
-    /// ≥ 2³² in swift-crypto abstürzen zu lassen).
+    /// Iteration counts for PBKDF2 and the MAC allowed when reading. More
+    /// would only be a means to keep the device busy for minutes (or, at
+    /// ≥ 2³², to make swift-crypto crash).
     public static let supportedIterations = 1...1_000_000
 
-    // MARK: Schreiben
+    // MARK: Writing
 
-    /// Schreibt Zertifikat und Schlüssel als passwortgeschützte PKCS#12-Datei.
+    /// Writes certificate and key as a password-protected PKCS#12 file.
     public static func export(_ material: ClientIdentityMaterial, password: String,
                               friendlyName: String? = nil,
                               iterations: Int = PKCS12.defaultIterations) throws -> Data {
@@ -56,7 +56,7 @@ public enum PKCS12 {
         }
         let bagAttributes = DER.set(attributes)
 
-        // Zertifikat in einer verschlüsselten SafeContents.
+        // Certificate in an encrypted SafeContents.
         let certBag = DER.sequence([
             DER.oid(.certBag),
             DER.explicit(0, DER.sequence([
@@ -77,7 +77,7 @@ public enum PKCS12 {
         ])
         let certContentInfo = DER.sequence([DER.oid(.pkcs7EncryptedData), DER.explicit(0, encryptedData)])
 
-        // Schlüssel als pkcs8ShroudedKeyBag in einer unverschlüsselten SafeContents.
+        // Key as pkcs8ShroudedKeyBag in an unencrypted SafeContents.
         let privateKeyInfo = DER.sequence([
             DER.integer(0),
             DER.sequence([DER.oid(.rsaEncryption), DER.nullValue()]),
@@ -137,9 +137,9 @@ public enum PKCS12 {
         return (algorithm, [UInt8](ciphertext))
     }
 
-    // MARK: Lesen
+    // MARK: Reading
 
-    /// Liest Zertifikat und Schlüssel aus einer PKCS#12-Datei.
+    /// Reads certificate and key from a PKCS#12 file.
     public static func parse(_ data: Data, password: String) throws -> ClientIdentityMaterial {
         do {
             return try parseUnchecked([UInt8](data), password: password)
@@ -157,11 +157,11 @@ public enum PKCS12 {
         guard authSafe.type == .pkcs7Data else { throw PKCS12Error.unsupportedAlgorithm(authSafe.type.description) }
         let authenticatedSafe = try octetStringContent(authSafe.content)
 
-        // Ohne MAC wäre weder die Integrität prüfbar noch ein falsches
-        // Passwort sicher erkennbar (das Polster passt zufällig in etwa
-        // 1 von 256 Fällen). Bei leerem Passwort schützt ein MAC ohnehin
-        // nichts, denn jeder kann ihn berechnen; nur dann sind Dateien ohne
-        // MAC (etwa `openssl pkcs12 -nomac`) erlaubt.
+        // Without a MAC, neither the integrity could be checked nor a wrong
+        // password be detected reliably (the padding happens to fit in about
+        // 1 in 256 cases). With an empty password a MAC protects nothing
+        // anyway, since anyone can compute it; only then are files without a
+        // MAC (such as `openssl pkcs12 -nomac`) allowed.
         if pfx.count >= 3 {
             try verifyMAC(pfx[2], data: authenticatedSafe, password: password)
         } else if !password.isEmpty {
@@ -233,8 +233,8 @@ public enum PKCS12 {
         return (try fields[0].objectIdentifier(), try fields[1].explicitContent())
     }
 
-    /// OCTET STRING, auch in der zerstückelten (konstruierten) BER-Form.
-    /// Die Rekursion endet spätestens bei `DER.maximumDepth`.
+    /// OCTET STRING, also in the fragmented (constructed) BER form.
+    /// The recursion ends at `DER.maximumDepth` at the latest.
     private static func octetStringContent(_ node: DER.Node) throws -> [UInt8] {
         if node.tag == DER.Tag.octetString | 0x20 {
             return try node.children().flatMap { try octetStringContent($0) }
@@ -265,12 +265,12 @@ public enum PKCS12 {
         guard supportedIterations.contains(iterations) else { throw PKCS12Error.unsupportedIterationCount(iterations) }
 
         func check<H: HashFunction>(_ hash: H.Type) -> Bool {
-            // Leeres Passwort: manche Programme kodieren es ohne Endnullen.
+            // Empty password: some programs encode it without trailing zeros.
             let variants = password.isEmpty ? [bmpPassword(password), []] : [bmpPassword(password)]
             return variants.contains { passwordBytes in
                 let key = deriveKey(hash, passwordBytes: passwordBytes, salt: salt, id: 3,
                                     iterations: iterations, count: H.Digest.byteCount)
-                // Vergleich in konstanter Zeit.
+                // Constant-time comparison.
                 return HMAC<H>.isValidAuthenticationCode(expected, authenticating: data, using: SymmetricKey(data: key))
             }
         }
@@ -332,14 +332,14 @@ public enum PKCS12 {
         do {
             return [UInt8](try AES._CBC.decrypt(ciphertext, using: key, iv: AES._CBC.IV(ivBytes: iv)))
         } catch {
-            // Falsches Polster: ohne Integritätsprüfung das falsche Passwort.
+            // Wrong padding: without an integrity check, the wrong password.
             throw PKCS12Error.wrongPassword
         }
     }
 
-    // MARK: Schlüsselableitung (RFC 7292, Anhang B)
+    // MARK: Key derivation (RFC 7292, appendix B)
 
-    /// Passwort als BMPString mit zwei Nullbytes am Ende.
+    /// Password as BMPString with two zero bytes at the end.
     static func bmpPassword(_ password: String) -> [UInt8] {
         password.utf16.flatMap { [UInt8($0 >> 8), UInt8($0 & 0xFF)] } + [0, 0]
     }
@@ -370,7 +370,7 @@ public enum PKCS12 {
             let block = Array(digest)
             result += block
             if result.count >= count { return Array(result.prefix(count)) }
-            // I_j = (I_j + B + 1) mod 2^(8v) für jeden Block von I.
+            // I_j = (I_j + B + 1) mod 2^(8v) for each block of I.
             let b = (0..<v).map { block[$0 % block.count] }
             for start in stride(from: 0, to: input.count, by: v) {
                 var carry: UInt16 = 1

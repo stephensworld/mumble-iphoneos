@@ -4,8 +4,8 @@
 import MumbleProto
 import MumbleProtocol
 
-/// Control-Kanal einer Mumble-Verbindung: Framing und Nachrichten über
-/// einem beliebigen `ByteStreamTransport`.
+/// Control channel of a Mumble connection: framing and messages on top of
+/// any `ByteStreamTransport`.
 public actor ControlConnection {
     public nonisolated let messages: AsyncThrowingStream<ControlMessage, any Error>
 
@@ -20,7 +20,7 @@ public actor ControlConnection {
         (messages, messagesContinuation) = AsyncThrowingStream.makeStream(of: ControlMessage.self)
     }
 
-    /// Verbindet den Transport und beginnt mit dem Lesen.
+    /// Connects the transport and starts reading.
     public func start() async throws {
         guard !started else { throw TransportError.alreadyConnected }
         started = true
@@ -42,14 +42,14 @@ public actor ControlConnection {
         }
     }
 
-    /// Sendet eine Nachricht.
+    /// Sends a message.
     public func send(_ message: ControlMessage) async throws {
         try await transport.send(message.encoded())
     }
 
-    /// Sendet `Version` und `Authenticate`, wie es ein Client direkt nach dem
-    /// TLS-Handshake tut. Der Server antwortet mit `CryptSetup`, den Kanälen,
-    /// Benutzern und schließlich `ServerSync` (oder `Reject`).
+    /// Sends `Version` and `Authenticate`, as a client does right after the
+    /// TLS handshake. The server responds with `CryptSetup`, the channels,
+    /// users and finally `ServerSync` (or `Reject`).
     public func authenticate(
         username: String,
         password: String? = nil,
@@ -65,7 +65,7 @@ public actor ControlConnection {
         try await send(.authenticate(auth))
     }
 
-    /// Sendet regelmäßig `Ping`. Der Server trennt nach 30 s ohne Ping.
+    /// Sends `Ping` periodically. The server disconnects after 30 s without a ping.
     public func startPinging(every interval: Duration = .seconds(5),
                              clock: any Clock<Duration> = ContinuousClock()) {
         pingTask?.cancel()
@@ -87,7 +87,7 @@ public actor ControlConnection {
         pingTask = nil
     }
 
-    /// Schließt die Verbindung und beendet den Nachrichtenstrom.
+    /// Closes the connection and ends the message stream.
     public func close() async {
         stopPinging()
         await transport.close()

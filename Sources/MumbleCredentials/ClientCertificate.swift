@@ -6,18 +6,18 @@ import CryptoExtras
 import Foundation
 import MumbleTransport
 
-/// Angaben aus einem X.509-Zertifikat für Anzeige und Auswahl.
+/// Details from an X.509 certificate for display and selection.
 public struct CertificateInfo: Sendable, Equatable, Hashable {
-    /// DER-Kodierung des Zertifikats.
+    /// DER encoding of the certificate.
     public let der: Data
     public let subjectCommonName: String?
     public let subjectEmail: String?
     public let issuerCommonName: String?
     public let notBefore: Date
     public let notAfter: Date
-    /// Seriennummer, hexadezimal.
+    /// Serial number, hexadecimal.
     public let serialNumber: String
-    /// Aussteller und Inhaber sind gleich (bei Mumble-Zertifikaten üblich).
+    /// Issuer and subject are the same (common for Mumble certificates).
     public let isSelfIssued: Bool
     /// `SubjectPublicKeyInfo` in DER.
     public let subjectPublicKeyInfo: Data
@@ -27,7 +27,7 @@ public struct CertificateInfo: Sendable, Equatable, Hashable {
         let certificate = try DER.parse(der).children(expecting: DER.Tag.sequence)
         guard certificate.count == 3 else { throw DERError.malformed }
         var tbs = try certificate[0].children(expecting: DER.Tag.sequence)[...]
-        // Version [0] ist optional (v1 ohne).
+        // Version [0] is optional (absent for v1).
         if tbs.first?.tag == DER.contextTag(0) { tbs = tbs.dropFirst() }
         guard tbs.count >= 6 else { throw DERError.malformed }
         let fields = Array(tbs)
@@ -48,25 +48,25 @@ public struct CertificateInfo: Sendable, Equatable, Hashable {
         issuerCommonName = try Self.attributes(of: issuer)[.commonName]
     }
 
-    /// SHA-1 der DER-Kodierung; so kennzeichnet Mumble Benutzerzertifikate
-    /// (`UserState.hash`).
+    /// SHA-1 of the DER encoding; this is how Mumble identifies user
+    /// certificates (`UserState.hash`).
     public var sha1Fingerprint: String { CertificateFingerprint.sha1(der) }
     public var sha256Fingerprint: String { CertificateFingerprint.sha256(der) }
 
-    /// Kennung für die Ablage: SHA-1 ohne Trennzeichen, Kleinbuchstaben
-    /// (wie der Hash im Desktop-Client und in `UserState.hash`).
+    /// Identifier for storage: SHA-1 without separators, lowercase
+    /// (like the hash in the desktop client and in `UserState.hash`).
     public var hashIdentifier: String { CertificateFingerprint.normalized(sha1Fingerprint).lowercased() }
 
     public func isValid(at date: Date = Date()) -> Bool {
         notBefore <= date && date <= notAfter
     }
 
-    /// Anzeigename: allgemeiner Name, sonst E-Mail, sonst Fingerabdruck.
+    /// Display name: common name, otherwise email, otherwise fingerprint.
     public var displayName: String {
         subjectCommonName ?? subjectEmail ?? String(sha1Fingerprint.prefix(23))
     }
 
-    /// Attribute eines `Name` (RDNSequence), erster Wert je OID.
+    /// Attributes of a `Name` (RDNSequence), first value per OID.
     private static func attributes(of name: DER.Node) throws -> [ASN1ObjectIdentifier: String] {
         var result: [ASN1ObjectIdentifier: String] = [:]
         for rdn in try name.children(expecting: DER.Tag.sequence) {
@@ -81,11 +81,11 @@ public struct CertificateInfo: Sendable, Equatable, Hashable {
     }
 }
 
-/// Client-Zertifikat mit privatem Schlüssel, unabhängig vom Schlüsselbund.
+/// Client certificate with private key, independent of the keychain.
 public struct ClientIdentityMaterial: Sendable, Equatable {
-    /// Zertifikat in DER.
+    /// Certificate in DER.
     public let certificate: Data
-    /// Privater RSA-Schlüssel als PKCS#1 `RSAPrivateKey` in DER.
+    /// Private RSA key as PKCS#1 `RSAPrivateKey` in DER.
     public let privateKey: Data
 
     public init(certificate: Data, privateKey: Data) {
@@ -97,20 +97,20 @@ public struct ClientIdentityMaterial: Sendable, Equatable {
         try CertificateInfo(der: certificate)
     }
 
-    /// Prüft, ob Schlüssel und Zertifikat zusammengehören.
+    /// Checks whether key and certificate belong together.
     public func keyMatchesCertificate() -> Bool {
         guard let key = try? _RSA.Signing.PrivateKey(derRepresentation: privateKey),
               let info = try? info() else { return false }
         return key.publicKey.derRepresentation == info.subjectPublicKeyInfo
     }
 
-    /// Name, wenn keiner angegeben ist; so macht es auch der Desktop-Client.
+    /// Name if none is given; the desktop client does the same.
     public static let defaultCommonName = "Mumble User"
 
-    /// Erzeugt ein selbstsigniertes Client-Zertifikat wie der Desktop-Client
-    /// (`CertWizard`): RSA 2048, SHA-256, CN = Benutzername, optional
-    /// E-Mail im Namen und als alternativer Name, Gültigkeit 20 Jahre,
-    /// Verwendung „Client-Authentifizierung“.
+    /// Generates a self-signed client certificate like the desktop client
+    /// (`CertWizard`): RSA 2048, SHA-256, CN = user name, optionally the
+    /// email in the name and as alternative name, valid for 20 years,
+    /// usage "client authentication".
     public static func generate(commonName: String, email: String? = nil,
                                 now: Date = Date(), validYears: Int = 20) throws -> ClientIdentityMaterial {
         let key = try _RSA.Signing.PrivateKey(keySize: .bits2048)
@@ -136,7 +136,7 @@ public struct ClientIdentityMaterial: Sendable, Equatable {
         guard spkiFields.count == 2 else { throw DERError.malformed }
         let publicKeyBits = try spkiFields[1].bitStringBytes()
 
-        // Positive Zufallsseriennummer mit 16 Byte (RFC 5280: höchstens 20).
+        // Positive random serial number with 16 bytes (RFC 5280: at most 20).
         var serial = (0..<16).map { _ in UInt8.random(in: 0...255) }
         serial[0] = (serial[0] & 0x7F) | 0x01
 
@@ -144,14 +144,14 @@ public struct ClientIdentityMaterial: Sendable, Equatable {
             ?? now.addingTimeInterval(Double(validYears) * 365.25 * 86_400)
 
         var extensions = [
-            // Kritisch, CA:FALSE (leere Sequenz, da FALSE der Standardwert ist).
+            // Critical, CA:FALSE (empty sequence, since FALSE is the default value).
             DER.sequence([DER.oid(.basicConstraints), DER.boolean(true), DER.octetString(DER.sequence([]))]),
             DER.sequence([DER.oid(.extendedKeyUsage), DER.octetString(DER.sequence([DER.oid(.clientAuth)]))]),
             DER.sequence([DER.oid(.subjectKeyIdentifier),
                           DER.octetString(DER.octetString(Array(Insecure.SHA1.hash(data: publicKeyBits))))]),
         ]
         if let mail {
-            // GeneralName rfc822Name ist [1] IMPLICIT IA5String.
+            // GeneralName rfc822Name is [1] IMPLICIT IA5String.
             let rfc822 = DER.encode(tag: DER.contextTag(1, constructed: false), Array(mail.utf8))
             extensions.append(DER.sequence([DER.oid(.subjectAltName), DER.octetString(DER.sequence([rfc822]))]))
         }

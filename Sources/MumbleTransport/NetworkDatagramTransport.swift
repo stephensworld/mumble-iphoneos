@@ -5,7 +5,7 @@
 import Foundation
 import Network
 
-/// UDP-Kanal mit `NWConnection`.
+/// UDP channel with `NWConnection`.
 public final class NetworkDatagramTransport: DatagramTransport, @unchecked Sendable {
     public let incoming: AsyncStream<[UInt8]>
 
@@ -13,12 +13,12 @@ public final class NetworkDatagramTransport: DatagramTransport, @unchecked Senda
     private let queue = DispatchQueue(label: "MumbleTransport.NetworkDatagramTransport")
     private let incomingContinuation: AsyncStream<[UInt8]>.Continuation
 
-    // Geschützt durch `lock`.
+    // Protected by `lock`.
     private let lock = NSLock()
     private var connectContinuation: CheckedContinuation<Void, any Error>?
     private var didStart = false
 
-    /// Eine Empfangsschleife läuft. Nur auf `queue` benutzt.
+    /// A receive loop is running. Only used on `queue`.
     private var isReceiving = false
 
     public init(host: String, port: UInt16 = NetworkTransport.defaultPort) {
@@ -75,7 +75,7 @@ public final class NetworkDatagramTransport: DatagramTransport, @unchecked Senda
         switch state {
         case .ready:
             resumeConnect(with: .success(()))
-            // `.ready` kann nach `.waiting` erneut kommen; nur eine Schleife.
+            // `.ready` can come again after `.waiting`; only one loop.
             if !isReceiving {
                 isReceiving = true
                 receiveNext()
@@ -102,9 +102,9 @@ public final class NetworkDatagramTransport: DatagramTransport, @unchecked Senda
                 self.incomingContinuation.yield([UInt8](data))
             }
             if error != nil {
-                // Einzelne Fehler (etwa ICMP "Port nicht erreichbar") beenden
-                // UDP nicht; weiterlesen nur, solange die Verbindung steht.
-                // Abbruch und Fehlschlag meldet `handle(state:)`.
+                // Individual errors (such as ICMP "port unreachable") do not end
+                // UDP; keep reading only while the connection is up.
+                // Cancellation and failure are reported by `handle(state:)`.
                 guard case .ready = self.connection.state else {
                     self.isReceiving = false
                     return

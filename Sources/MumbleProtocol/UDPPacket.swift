@@ -1,27 +1,27 @@
 // Copyright (C) 2026 Stephan Eichmeier, DL4STE
-// Copyright The Mumble Developers (Paketformat nach MumbleProtocol.cpp)
+// Copyright The Mumble Developers (packet format after MumbleProtocol.cpp)
 // SPDX-License-Identifier: BSD-3-Clause
 
 import Foundation
 import MumbleProto
 import SwiftProtobuf
 
-/// Paketformat des Sprachkanals (UDP und `UDPTunnel`).
+/// Packet format of the voice channel (UDP and `UDPTunnel`).
 public enum UDPPacketFormat: Sendable, Equatable {
-    /// Ab Mumble 1.5: ein Kopfbyte (0 = Audio, 1 = Ping), dann Protobuf
-    /// (`MumbleUDP.Audio` bzw. `MumbleUDP.Ping`).
+    /// Since Mumble 1.5: one header byte (0 = audio, 1 = ping), then protobuf
+    /// (`MumbleUDP.Audio` or `MumbleUDP.Ping`).
     case protobuf
-    /// Bis Mumble 1.4: Typ in den oberen 3 Bit des Kopfbytes, Ziel/Kontext in
-    /// den unteren 5 Bit, danach Varints im Format von `PacketDataStream`.
+    /// Up to Mumble 1.4: type in the upper 3 bits of the header byte, target/context
+    /// in the lower 5 bits, followed by varints in the `PacketDataStream` format.
     case legacy
 
-    /// Format für die ausgehandelte Version: beide Seiten müssen 1.5 oder
-    /// neuer sein, sonst gilt das alte Format.
+    /// Format for the negotiated version: both sides must be 1.5 or newer,
+    /// otherwise the legacy format applies.
     public init(negotiated version: MumbleVersion) {
         self = version >= .v1_5_0 ? .protobuf : .legacy
     }
 
-    /// Format für eine Verbindung zwischen Client- und Serverversion.
+    /// Format for a connection between a client and a server version.
     public init(client: MumbleVersion, server: MumbleVersion?) {
         guard let server else {
             self = .legacy
@@ -31,7 +31,7 @@ public enum UDPPacketFormat: Sendable, Equatable {
     }
 }
 
-/// Sprachcodec eines Audiopakets.
+/// Voice codec of an audio packet.
 public enum AudioCodec: UInt8, Sendable, Equatable {
     case celtAlpha = 0
     case speex = 2
@@ -39,36 +39,36 @@ public enum AudioCodec: UInt8, Sendable, Equatable {
     case opus = 4
 }
 
-/// Ziel (Client an Server) bzw. Kontext (Server an Client) eines Audiopakets.
+/// Target (client to server) or context (server to client) of an audio packet.
 public enum AudioContext {
-    /// Normales Sprechen im eigenen Kanal (Ziel und Kontext).
+    /// Normal talking in the own channel (target and context).
     public static let normal: UInt32 = 0
-    /// Ziel: Server-Schleife zum Selbsttest.
+    /// Target: server loopback for self-testing.
     public static let serverLoopback: UInt32 = 31
-    /// Kontext: Rufen in einen Kanal.
+    /// Context: shouting into a channel.
     public static let shout: UInt32 = 1
-    /// Kontext: Flüstern an einen Benutzer.
+    /// Context: whispering to a user.
     public static let whisper: UInt32 = 2
-    /// Kontext: empfangen über einen Kanal-Zuhörer.
+    /// Context: received through a channel listener.
     public static let listen: UInt32 = 3
 }
 
-/// Ein Audiopaket des Sprachkanals.
+/// An audio packet of the voice channel.
 public struct AudioPacket: Sendable, Equatable {
     public var codec: AudioCodec
-    /// Ziel beim Senden, Kontext beim Empfang (siehe `AudioContext`).
+    /// Target when sending, context when receiving (see `AudioContext`).
     public var targetOrContext: UInt32
-    /// Sitzung des Sprechers; nur in Paketen vom Server gesetzt.
+    /// Session of the speaker; only set in packets from the server.
     public var senderSession: UInt32
-    /// Laufende Nummer des ersten enthaltenen Frames (in 10-ms-Schritten).
+    /// Sequence number of the first contained frame (in 10 ms steps).
     public var frameNumber: UInt64
-    /// Codec-Nutzlast (bei Opus genau ein Opus-Paket).
+    /// Codec payload (exactly one Opus packet for Opus).
     public var payload: [UInt8]
-    /// Position des Sprechers (x, y, z), sofern mitgeschickt.
+    /// Position of the speaker (x, y, z), if sent along.
     public var position: [Float]?
-    /// Lautstärkefaktor vom Server; `nil` heißt unverändert.
+    /// Volume factor from the server; `nil` means unchanged.
     public var volumeAdjustment: Float?
-    /// Letztes Paket einer Übertragung.
+    /// Last packet of a transmission.
     public var isTerminator: Bool
 
     public init(
@@ -92,12 +92,12 @@ public struct AudioPacket: Sendable, Equatable {
     }
 }
 
-/// UDP-Ping zur Prüfung der Verbindung und Laufzeitmessung.
+/// UDP ping for checking the connection and measuring round-trip time.
 public struct UDPPing: Sendable, Equatable {
-    /// Vom Client frei gewählter Zeitstempel, den der Server zurückschickt.
+    /// Timestamp freely chosen by the client, which the server sends back.
     public var timestamp: UInt64
     public var requestExtendedInformation: Bool
-    /// Nur in erweiterten Antworten des Servers.
+    /// Only in extended responses of the server.
     public var serverVersion: MumbleVersion?
     public var userCount: UInt32?
     public var maxUserCount: UInt32?
@@ -109,34 +109,34 @@ public struct UDPPing: Sendable, Equatable {
     }
 }
 
-/// Inhalt eines (entschlüsselten) UDP-Pakets oder eines `UDPTunnel`.
+/// Content of a (decrypted) UDP packet or of a `UDPTunnel`.
 public enum UDPMessage: Sendable, Equatable {
     case audio(AudioPacket)
     case ping(UDPPing)
 }
 
-/// Fehler beim Kodieren eines UDP-Pakets.
+/// Error while encoding a UDP packet.
 public enum UDPPacketError: Error, Sendable, Equatable {
     case payloadTooLarge
     case unsupportedCodec
     case serializationFailed
 }
 
-/// Kodiert und dekodiert Sprachkanal-Pakete in beiden Formaten.
+/// Encodes and decodes voice channel packets in both formats.
 ///
-/// Die Rolle bestimmt, welche Felder vorkommen: Pakete vom Server tragen die
-/// Sitzung des Sprechers und einen Kontext, Pakete vom Client ein Ziel.
-/// Nachgebildet nach `MumbleProtocol.cpp` des Desktop-Clients.
+/// The role determines which fields occur: packets from the server carry the
+/// session of the speaker and a context, packets from the client a target.
+/// Modeled after `MumbleProtocol.cpp` of the desktop client.
 public struct UDPPacketCodec: Sendable {
     public enum Role: Sendable { case client, server }
 
-    /// Größte Paketgröße, die der Desktop-Client annimmt.
+    /// Largest packet size the desktop client accepts.
     public static let maxPacketSize = 1024
 
-    /// Kopfbytes im Protobuf-Format.
+    /// Header bytes in the protobuf format.
     static let protobufAudioHeader: UInt8 = 0
     static let protobufPingHeader: UInt8 = 1
-    /// Typkennungen im alten Format (obere 3 Bit).
+    /// Type identifiers in the legacy format (upper 3 bits).
     static let legacyPingType: UInt8 = 1
 
     public var format: UDPPacketFormat
@@ -147,7 +147,7 @@ public struct UDPPacketCodec: Sendable {
         self.role = role
     }
 
-    // MARK: Kodieren
+    // MARK: Encoding
 
     public func encode(_ message: UDPMessage) throws -> [UInt8] {
         switch message {
@@ -189,7 +189,7 @@ public struct UDPPacketCodec: Sendable {
                 LegacyVarint.encode(size, into: &buffer)
                 buffer += audio.payload
             case .celtAlpha, .celtBeta, .speex:
-                // Nutzlast enthält bereits die Längenbytes der Frames.
+                // Payload already contains the length bytes of the frames.
                 buffer += audio.payload
             }
             if let position = audio.position, position.count == 3 {
@@ -223,15 +223,15 @@ public struct UDPPacketCodec: Sendable {
 
         case .legacy:
             if ping.requestExtendedInformation {
-                // 4 Nullbytes, dann der Zeitstempel in Maschinenreihenfolge
-                // (der Server gibt ihn unverändert zurück).
+                // 4 zero bytes, then the timestamp in host byte order
+                // (the server returns it unchanged).
                 var buffer = [UInt8](repeating: 0, count: 4)
                 withUnsafeBytes(of: ping.timestamp.littleEndian) { buffer += $0 }
                 return buffer
             }
             if role == .server, let version = ping.serverVersion {
-                // Antwort mit Serverdaten: Version (alt), Zeitstempel,
-                // Benutzer, Höchstzahl, Bandbreite; Zahlen in Big-Endian.
+                // Response with server data: version (legacy), timestamp,
+                // users, maximum users, bandwidth; numbers in big endian.
                 func bigEndian(_ value: UInt32) -> [UInt8] {
                     [UInt8(value >> 24), UInt8((value >> 16) & 0xFF), UInt8((value >> 8) & 0xFF), UInt8(value & 0xFF)]
                 }
@@ -248,14 +248,14 @@ public struct UDPPacketCodec: Sendable {
         }
     }
 
-    // MARK: Dekodieren
+    // MARK: Decoding
 
-    /// Dekodiert ein entschlüsseltes Paket; `nil` bei ungültigem Inhalt.
+    /// Decodes a decrypted packet; `nil` for invalid content.
     ///
-    /// - Parameter unencrypted: `true` nur für unverschlüsselte Datagramme.
-    ///   Erweiterte Pings im alten Format (12 bzw. 24 Byte ohne Kopfbyte)
-    ///   gibt es nur dort; verschlüsselt oder im Tunnel wäre ein Paket dieser
-    ///   Länge sonst nicht von Audio zu unterscheiden.
+    /// - Parameter unencrypted: `true` only for unencrypted datagrams.
+    ///   Extended pings in the legacy format (12 or 24 bytes without a header
+    ///   byte) only exist there; encrypted or in the tunnel, a packet of this
+    ///   length could not be told apart from audio.
     public func decode(_ bytes: [UInt8], unencrypted: Bool = false) -> UDPMessage? {
         guard bytes.count > 1 else { return nil }
         let header = bytes[0]
@@ -267,11 +267,11 @@ public struct UDPPacketCodec: Sendable {
             default: return nil
             }
         case .legacy:
-            // Ein Ping im neuen Format kann auch bei unbekannter Gegenversion kommen.
+            // A ping in the new format can arrive even when the peer version is unknown.
             if header == Self.protobufPingHeader {
                 return decodeProtobufPing(bytes[1...])
             }
-            // Erweiterte Pings im alten Format haben kein Kopfbyte.
+            // Extended pings in the legacy format have no header byte.
             if unencrypted, bytes.count == 12 || bytes.count == 24,
                let ping = decodeLegacyExtendedPing(bytes) {
                 return .ping(ping)
@@ -289,7 +289,7 @@ public struct UDPPacketCodec: Sendable {
 
     private func decodeProtobufAudio(_ body: ArraySlice<UInt8>) -> UDPMessage? {
         guard let message = try? MumbleUDP_Audio(serializedBytes: Array(body)) else { return nil }
-        // Ohne Opus-Daten nur als Endmarke gültig.
+        // Without Opus data only valid as an end marker.
         guard !message.opusData.isEmpty || message.isTerminator else { return nil }
         if !message.positionalData.isEmpty && message.positionalData.count != 3 { return nil }
         let targetOrContext: UInt32 = switch role {
@@ -365,8 +365,8 @@ public struct UDPPacketCodec: Sendable {
             isTerminator = header & 0x2000 != 0
             payload = reader.read(count: size)
         case .celtAlpha, .celtBeta, .speex:
-            // Frames mit je einem Längenbyte (7 Bit Länge, Bit 7 = weiterer
-            // Frame folgt); ein leerer Frame beendet die Übertragung.
+            // Frames with one length byte each (7 bits length, bit 7 = another
+            // frame follows); an empty frame ends the transmission.
             let start = reader.offset
             var tocByte: UInt8
             repeat {

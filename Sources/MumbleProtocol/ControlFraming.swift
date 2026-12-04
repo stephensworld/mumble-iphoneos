@@ -1,14 +1,14 @@
 // Copyright (C) 2026 Stephan Eichmeier, DL4STE
 // SPDX-License-Identifier: BSD-3-Clause
 
-/// Ein Rahmen des TCP-Control-Kanals: 2 Byte Typ, 4 Byte Länge (beide
-/// Big Endian), danach die Nutzlast.
+/// A frame of the TCP control channel: 2 bytes type, 4 bytes length (both
+/// big endian), followed by the payload.
 public struct ControlFrame: Sendable, Equatable {
-    /// Größe des Headers in Byte.
+    /// Header size in bytes.
     public static let headerSize = 6
 
-    /// Typkennung, wie sie auf der Leitung steht. Unbekannte Typen bleiben
-    /// erhalten, damit neuere Server nicht zum Abbruch führen.
+    /// Type identifier as it appears on the wire. Unknown types are kept so
+    /// that newer servers do not cause an abort.
     public var rawType: UInt16
     public var payload: [UInt8]
 
@@ -21,10 +21,10 @@ public struct ControlFrame: Sendable, Equatable {
         self.init(rawType: type.rawValue, payload: payload)
     }
 
-    /// Bekannter Nachrichtentyp oder `nil`.
+    /// Known message type, or `nil`.
     public var type: MessageType? { MessageType(rawValue: rawType) }
 
-    /// Kodierter Rahmen inklusive Header.
+    /// Encoded frame including the header.
     public func encoded() -> [UInt8] {
         var out = [UInt8]()
         out.reserveCapacity(Self.headerSize + payload.count)
@@ -34,13 +34,13 @@ public struct ControlFrame: Sendable, Equatable {
     }
 }
 
-/// Fehler beim Zerlegen des Control-Datenstroms.
+/// Error while splitting the control data stream.
 public enum ControlFramingError: Error, Equatable, Sendable {
-    /// Der Header kündigt eine Nutzlast an, die größer ist als erlaubt.
+    /// The header announces a payload larger than allowed.
     case payloadTooLarge(length: UInt32, limit: UInt32)
 }
 
-/// Erzeugt Rahmen für den Control-Kanal.
+/// Creates frames for the control channel.
 public enum ControlFrameEncoder {
     public static func encode(rawType: UInt16, payload: [UInt8]) -> [UInt8] {
         ControlFrame(rawType: rawType, payload: payload).encoded()
@@ -60,13 +60,13 @@ public enum ControlFrameEncoder {
     }
 }
 
-/// Zerlegt einen Bytestrom in Control-Rahmen.
+/// Splits a byte stream into control frames.
 ///
-/// Daten können in beliebig großen Stücken angehängt werden; unvollständige
-/// Rahmen werden gepuffert, bis sie komplett sind.
+/// Data can be appended in chunks of any size; incomplete frames are
+/// buffered until they are complete.
 public struct ControlFrameDecoder: Sendable {
-    /// Obergrenze der Nutzlast. Der Mumble-Server trennt bei Paketen ab
-    /// 8 MiB (`0x7fffff`); dieselbe Grenze gilt hier.
+    /// Upper limit for the payload. The Mumble server disconnects on packets of
+    /// 8 MiB (`0x7fffff`) and more; the same limit applies here.
     public static let defaultMaximumPayloadLength: UInt32 = 0x7F_FFFF
 
     public let maximumPayloadLength: UInt32
@@ -77,16 +77,16 @@ public struct ControlFrameDecoder: Sendable {
         self.maximumPayloadLength = maximumPayloadLength
     }
 
-    /// Anzahl gepufferter, noch nicht verarbeiteter Bytes.
+    /// Number of buffered bytes not yet processed.
     public var bufferedByteCount: Int { buffer.count - readIndex }
 
-    /// Hängt empfangene Bytes an den Puffer an.
+    /// Appends received bytes to the buffer.
     public mutating func append<Bytes: Sequence>(_ bytes: Bytes) where Bytes.Element == UInt8 {
         compactIfNeeded()
         buffer.append(contentsOf: bytes)
     }
 
-    /// Liefert den nächsten vollständigen Rahmen oder `nil`, wenn noch Daten fehlen.
+    /// Returns the next complete frame, or `nil` if data is still missing.
     public mutating func nextFrame() throws(ControlFramingError) -> ControlFrame? {
         guard bufferedByteCount >= ControlFrame.headerSize else { return nil }
         let h = readIndex
@@ -108,7 +108,7 @@ public struct ControlFrameDecoder: Sendable {
         return ControlFrame(rawType: rawType, payload: payload)
     }
 
-    /// Hängt Bytes an und liefert alle dadurch vollständigen Rahmen.
+    /// Appends bytes and returns all frames completed by them.
     public mutating func feed<Bytes: Sequence>(_ bytes: Bytes) throws(ControlFramingError) -> [ControlFrame]
     where Bytes.Element == UInt8 {
         append(bytes)
@@ -120,8 +120,8 @@ public struct ControlFrameDecoder: Sendable {
     }
 
     private mutating func compactIfNeeded() {
-        // Verbrauchte Bytes erst entfernen, wenn sie einen nennenswerten Teil
-        // des Puffers ausmachen, damit große Pakete nicht ständig kopiert werden.
+        // Only remove consumed bytes once they make up a significant part of
+        // the buffer, so that large packets are not copied over and over.
         if readIndex > 0 && readIndex >= buffer.count / 2 {
             buffer.removeFirst(readIndex)
             readIndex = 0

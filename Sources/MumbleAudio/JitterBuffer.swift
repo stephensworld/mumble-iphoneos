@@ -1,35 +1,35 @@
 // Copyright (C) 2026 Stephan Eichmeier, DL4STE
 // SPDX-License-Identifier: BSD-3-Clause
 
-/// Jitterpuffer für die Pakete eines Sprechers.
+/// Jitter buffer for the packets of one speaker.
 ///
-/// Zeiteinheit ist ein 10-ms-Frame, wie bei den Frame-Nummern im Protokoll:
-/// ein 20-ms-Opus-Paket belegt zwei Einheiten, die Nummer des nächsten
-/// Pakets ist um zwei höher. Der Puffer sammelt zu Beginn einer Übertragung
-/// `target` Einheiten, gibt dann je Abruf das fällige Paket heraus und
-/// meldet Lücken als verloren, damit der Decoder sie verschleiert.
+/// The time unit is a 10 ms frame, as with the frame numbers in the protocol:
+/// a 20 ms Opus packet occupies two units, and the number of the next packet
+/// is two higher. At the start of a transmission the buffer collects
+/// `target` units, then hands out the due packet on each call and reports
+/// gaps as lost so that the decoder conceals them.
 ///
-/// Anpassung: Läuft der Puffer während der Wiedergabe leer, wächst das Ziel
-/// um eine Einheit; nach längerer Zeit ohne Unterlauf schrumpft es wieder.
-/// Kommt das fehlende Paket während der Verschleierung doch noch, wird es
-/// gespielt statt verworfen: Die Verzögerung wächst um die verschleierte
-/// Zeit (wie die adaptive Verzögerung im Desktop-Client), und ein 20-ms-
-/// Paket, das 10 ms zu spät kommt, kostet nur 10 ms Verschleierung statt
-/// 20 ms plus das Paket.
+/// Adaptation: if the buffer runs empty during playback, the target grows
+/// by one unit; after a longer time without underrun it shrinks again.
+/// If the missing packet still arrives during concealment, it is played
+/// instead of discarded: the delay grows by the concealed time (like the
+/// adaptive delay in the desktop client), and a 20 ms packet arriving
+/// 10 ms late only costs 10 ms of concealment instead of 20 ms plus the
+/// packet.
 public struct JitterBuffer: Sendable {
     public struct Configuration: Sendable, Equatable {
-        /// Anfängliche Vorpufferung in Einheiten (10 ms).
+        /// Initial prebuffering in units (10 ms).
         public var initialTarget: Int
         public var minimumTarget: Int
         public var maximumTarget: Int
-        /// So viele Einheiten werden bei leerem Puffer verschleiert, bevor
-        /// die Übertragung als beendet gilt.
+        /// This many units are concealed with an empty buffer before the
+        /// transmission is considered ended.
         public var maximumConcealment: Int
-        /// Sprung in den Frame-Nummern, ab dem neu synchronisiert wird.
+        /// Jump in the frame numbers from which on to resynchronize.
         public var resyncGap: UInt64
-        /// Einheiten ohne Unterlauf, nach denen das Ziel sinkt.
+        /// Units without underrun after which the target decreases.
         public var shrinkAfter: Int
-        /// Höchstzahl gepufferter Pakete.
+        /// Maximum number of buffered packets.
         public var capacity: Int
 
         public init(initialTarget: Int = 4, minimumTarget: Int = 2, maximumTarget: Int = 20,
@@ -48,7 +48,7 @@ public struct JitterBuffer: Sendable {
     public struct Entry: Sendable, Equatable {
         public var frameNumber: UInt64
         public var payload: [UInt8]
-        /// Dauer in 10-ms-Einheiten (mindestens 1).
+        /// Duration in 10 ms units (at least 1).
         public var units: Int
         public var isTerminator: Bool
 
@@ -61,13 +61,13 @@ public struct JitterBuffer: Sendable {
     }
 
     public enum Output: Sendable, Equatable {
-        /// Fälliges Paket.
+        /// Due packet.
         case packet(Entry)
-        /// Eine Einheit fehlt und soll verschleiert werden.
+        /// One unit is missing and should be concealed.
         case lost
-        /// Nichts abzuspielen (vor dem Start oder zwischen Übertragungen).
+        /// Nothing to play (before the start or between transmissions).
         case silence
-        /// Die Übertragung ist ohne Endmarke abgerissen.
+        /// The transmission broke off without an end marker.
         case ended
     }
 
@@ -86,20 +86,20 @@ public struct JitterBuffer: Sendable {
     public private(set) var isPlaying = false
     public private(set) var target: Int
     public private(set) var statistics = Statistics()
-    /// Nächste erwartete Frame-Nummer während der Wiedergabe.
+    /// Next expected frame number during playback.
     public private(set) var nextFrame: UInt64 = 0
     private var concealedInRow = 0
-    /// Frame-Nummer, ab der gerade verschleiert wird (leerer Puffer oder
-    /// Lücke); ein Paket ab hier, das während der Verschleierung kommt,
-    /// wird noch gespielt.
+    /// Frame number from which concealment is currently running (empty buffer
+    /// or gap); a packet from here on that arrives during concealment is
+    /// still played.
     private var concealedFrom: UInt64?
-    /// Frame-Nummer hinter dem zuletzt abgespielten Paket, solange keine
-    /// Wiedergabe läuft. Ältere Pakete kommen nach dem Ende zu spät. Gilt
-    /// nur `resyncGap` Einheiten lang, falls ein Sender neu zu zählen beginnt.
+    /// Frame number after the last played packet while no playback is
+    /// running. Older packets arrive too late after the end. Only valid for
+    /// `resyncGap` units, in case a sender starts counting anew.
     private var finishedFrame: UInt64?
     private var unitsSinceFinish = 0
     private var unitsSinceUnderrun = 0
-    /// Frame-Nummer hinter dem zuletzt abgespielten Paket.
+    /// Frame number after the last played packet.
     private var lastPlayedEnd: UInt64?
 
     public init(configuration: Configuration = Configuration()) {
@@ -107,41 +107,41 @@ public struct JitterBuffer: Sendable {
         target = configuration.initialTarget
     }
 
-    /// Gepufferte Dauer in Einheiten.
+    /// Buffered duration in units.
     public var bufferedUnits: Int { entries.reduce(0) { $0 + $1.units } }
 
     public var isEmpty: Bool { entries.isEmpty }
 
-    /// Nimmt ein empfangenes Paket auf.
-    /// - Returns: `true`, wenn eine verspätete Endmarke die Übertragung
-    ///   sofort beendet hat (siehe `endTransmission()`).
+    /// Takes in a received packet.
+    /// - Returns: `true` if a late end marker ended the transmission
+    ///   immediately (see `endTransmission()`).
     @discardableResult
     public mutating func insert(_ entry: Entry) -> Bool {
         var entry = entry
         statistics.received += 1
         if entry.isTerminator { alignTerminator(&entry) }
         if isPlaying, entry.frameNumber < nextFrame, let concealedFrom, entry.frameNumber >= concealedFrom {
-            // Während der Verschleierung doch noch eingetroffen: abspielen
-            // und die Verzögerung entsprechend vergrößern.
+            // Arrived during concealment after all: play it and increase
+            // the delay accordingly.
             nextFrame = entry.frameNumber
             self.concealedFrom = nil
         }
         if isPlaying && entry.frameNumber < nextFrame {
             if nextFrame - entry.frameNumber > configuration.resyncGap {
-                // Der Sender hat neu zu zählen begonnen.
+                // The sender has started counting anew.
                 entries.removeAll()
                 isPlaying = false
             } else {
                 statistics.late += 1
-                // Eine zu spät gekommene Endmarke beendet die Übertragung
-                // trotzdem, statt sie bis zur Höchstdauer zu verschleiern.
+                // An end marker that came too late still ends the transmission,
+                // instead of concealing it up to the maximum duration.
                 return entry.isTerminator ? endTransmission() : false
             }
         }
         if !isPlaying, let finishedFrame, entry.frameNumber < finishedFrame,
            finishedFrame - entry.frameNumber <= configuration.resyncGap {
-            // Rest der beendeten Übertragung: würde den nächsten Beginn
-            // vorverlegen und dort Verschleierung auslösen.
+            // Remainder of the ended transmission: would move the next start
+            // forward and trigger concealment there.
             statistics.late += 1
             return false
         }
@@ -159,13 +159,13 @@ public struct JitterBuffer: Sendable {
         return false
     }
 
-    /// Rückt eine Endmarke hinter das vorige Paket, wenn sie es überlappt.
+    /// Moves an end marker behind the previous packet if it overlaps it.
     ///
-    /// Der Sender füllt das letzte Paket mit Stille auf die übliche Länge
-    /// auf. MumbleKit (die bisherige iOS-App) zählt diese Auffüllung nicht
-    /// mit, die Frame-Nummer der Endmarke liegt dann um die aufgefüllten
-    /// Einheiten zu früh, mitten im vorigen Paket. Ohne Korrektur würde die
-    /// Endmarke als verspätet verworfen und das Ende verschleiert.
+    /// The sender pads the last packet with silence to the usual length.
+    /// MumbleKit (the previous iOS app) does not count this padding, so the
+    /// frame number of the end marker is too early by the padded units, in
+    /// the middle of the previous packet. Without correction the end marker
+    /// would be discarded as late and the end concealed.
     private func alignTerminator(_ entry: inout Entry) {
         let expected: UInt64?
         if let last = entries.last {
@@ -180,7 +180,7 @@ public struct JitterBuffer: Sendable {
         entry.frameNumber = expected
     }
 
-    /// Liefert, was in der nächsten Einheit abgespielt werden soll.
+    /// Returns what should be played in the next unit.
     public mutating func pull() -> Output {
         if !isPlaying {
             if finishedFrame != nil {
@@ -188,7 +188,7 @@ public struct JitterBuffer: Sendable {
                 if unitsSinceFinish > Int(clamping: configuration.resyncGap) { finishedFrame = nil }
             }
             guard let first = entries.first else { return .silence }
-            // Mindestens zwei Pakete: eines wird gespielt, eines ist Reserve.
+            // At least two packets: one is played, one is in reserve.
             let needed = max(target, 2 * first.units)
             guard bufferedUnits >= needed || entries.contains(where: \.isTerminator) else { return .silence }
             isPlaying = true
@@ -198,13 +198,13 @@ public struct JitterBuffer: Sendable {
             finishedFrame = nil
         }
 
-        // Verspätete Pakete verwerfen.
+        // Discard late packets.
         while let first = entries.first, first.frameNumber < nextFrame {
             entries.removeFirst()
             statistics.late += 1
         }
 
-        // Zu viel Vorlauf (etwa nach einem Stau im Netz) abbauen.
+        // Reduce too much lead (e.g. after congestion in the network).
         let excess = bufferedUnits - (2 * target + 10)
         if excess > 0, entries.count > 1 {
             var dropped = 0
@@ -236,14 +236,14 @@ public struct JitterBuffer: Sendable {
                 nextFrame = first.frameNumber
                 return pull()
             }
-            // Lücke: eine Einheit verschleiern, das Paket kommt später dran.
+            // Gap: conceal one unit, the packet comes later.
             if concealedFrom == nil { concealedFrom = nextFrame }
             nextFrame += 1
             statistics.concealed += 1
             return .lost
         }
 
-        // Puffer leer: Unterlauf. Das Ziel wächst einmal je Leerlauf.
+        // Buffer empty: underrun. The target grows once per idle period.
         if concealedInRow < configuration.maximumConcealment {
             if concealedInRow == 0 {
                 concealedFrom = nextFrame
@@ -257,7 +257,7 @@ public struct JitterBuffer: Sendable {
             return .lost
         }
         if concealedInRow == 0 {
-            // Ohne erlaubte Verschleierung endet der Leerlauf sofort.
+            // Without allowed concealment, the idle period ends immediately.
             statistics.underruns += 1
             target = min(configuration.maximumTarget, target + 1)
             unitsSinceUnderrun = 0
@@ -269,9 +269,9 @@ public struct JitterBuffer: Sendable {
         return .ended
     }
 
-    /// Endmarke ohne Audiodaten. Das letzte gepufferte Paket wird zum Ende
-    /// der Übertragung; ist nichts mehr gepuffert, endet sie sofort.
-    /// - Returns: `true`, wenn die Übertragung damit sofort beendet ist.
+    /// End marker without audio data. The last buffered packet becomes the end
+    /// of the transmission; if nothing is buffered any more, it ends immediately.
+    /// - Returns: `true` if the transmission is thereby ended immediately.
     @discardableResult
     public mutating func endTransmission() -> Bool {
         if let last = entries.indices.last {
@@ -288,7 +288,7 @@ public struct JitterBuffer: Sendable {
         return true
     }
 
-    /// Leert den Puffer, etwa wenn der Sprecher den Server verlässt.
+    /// Clears the buffer, e.g. when the speaker leaves the server.
     public mutating func reset() {
         entries.removeAll()
         isPlaying = false

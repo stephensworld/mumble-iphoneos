@@ -3,26 +3,26 @@
 
 import MumbleProtocol
 
-/// Dekodierte Audiodaten eines Sprechers.
+/// Decoded audio data of one speaker.
 public struct DecodedVoiceFrame: Sendable, Equatable {
-    /// Sitzung des Sprechers.
+    /// Session of the speaker.
     public var session: UInt32
-    /// Mono-Samples (Float, -1…1) mit `sampleRate`.
+    /// Mono samples (float, -1…1) at `sampleRate`.
     public var samples: [Float]
     public var sampleRate: Int
-    /// Kontext laut Server (normal, Rufen, Flüstern, Zuhören).
+    /// Context according to the server (normal, shout, whisper, listen).
     public var context: UInt32
-    /// `true` bei verschleierten (erfundenen) Samples für ein verlorenes Paket.
+    /// `true` for concealed (synthesized) samples for a lost packet.
     public var isConcealed: Bool
-    /// Letzter Frame der Übertragung.
+    /// Last frame of the transmission.
     public var isLastFrame: Bool
 }
 
-/// Beginn oder Ende einer Übertragung.
+/// Start or end of a transmission.
 public struct TalkStateChange: Sendable, Equatable {
     public var session: UInt32
     public var isTalking: Bool
-    /// Kontext der Übertragung (siehe `AudioContext`).
+    /// Context of the transmission (see `AudioContext`).
     public var context: UInt32
 
     public init(session: UInt32, isTalking: Bool, context: UInt32 = AudioContext.normal) {
@@ -32,12 +32,12 @@ public struct TalkStateChange: Sendable, Equatable {
     }
 }
 
-/// Empfang pro Sprecher: Jitterpuffer, Opus-Decoder, Takt.
+/// Per-speaker receiving: jitter buffer, Opus decoder, clock.
 ///
-/// Audiopakete kommen mit `receive(_:)` herein (aus UDP oder Tunnel). Ein
-/// Takt von 10 ms (`tick()`, im Betrieb über `start()`) holt aus jedem
-/// Jitterpuffer, was fällig ist, und gibt die PCM-Daten über `frames` aus.
-/// Beginn und Ende von Übertragungen erscheinen in `talkStateChanges`.
+/// Audio packets come in via `receive(_:)` (from UDP or the tunnel). A
+/// 10 ms clock (`tick()`, in operation via `start()`) takes from each
+/// jitter buffer what is due and outputs the PCM data via `frames`.
+/// Start and end of transmissions appear in `talkStateChanges`.
 public actor VoiceReceiver {
     public nonisolated let frames: AsyncStream<DecodedVoiceFrame>
     public nonisolated let talkStateChanges: AsyncStream<TalkStateChange>
@@ -47,14 +47,14 @@ public actor VoiceReceiver {
     private let configuration: JitterBuffer.Configuration
     private var speakers: [UInt32: Speaker] = [:]
     private var clockTask: Task<Void, Never>?
-    /// Einheiten ohne Pakete, nach denen ein Sprecher entfernt wird (60 s).
+    /// Units without packets after which a speaker is removed (60 s).
     private let idleUnitsBeforeRemoval = 6_000
 
-    /// Pro Sprecher.
+    /// Per speaker.
     private final class Speaker {
         let decoder: OpusDecoder
         var jitter: JitterBuffer
-        /// Bereits ausgegebene, aber laut Takt noch nicht abgespielte Einheiten.
+        /// Units already output but, according to the clock, not yet played.
         var aheadUnits = 0
         var isTalking = false
         var context: UInt32 = AudioContext.normal
@@ -67,8 +67,8 @@ public actor VoiceReceiver {
         }
     }
 
-    /// - Parameter frameBufferLimit: so viele Frames hält `frames` vor, wenn
-    ///   niemand liest; ältere werden verworfen.
+    /// - Parameter frameBufferLimit: this many frames are kept by `frames` when
+    ///   nobody is reading; older ones are discarded.
     public init(configuration: JitterBuffer.Configuration = .init(), frameBufferLimit: Int = 500) {
         self.configuration = configuration
         (frames, framesContinuation) = AsyncStream.makeStream(
@@ -83,15 +83,15 @@ public actor VoiceReceiver {
         talkContinuation.finish()
     }
 
-    /// Sitzungen, für die gerade ein Decoder besteht.
+    /// Sessions for which a decoder currently exists.
     public var activeSessions: Set<UInt32> { Set(speakers.keys) }
 
-    /// Statistik des Jitterpuffers eines Sprechers.
+    /// Statistics of a speaker's jitter buffer.
     public func statistics(for session: UInt32) -> JitterBuffer.Statistics? {
         speakers[session]?.jitter.statistics
     }
 
-    /// Nimmt ein Audiopaket vom Server auf. Nur Opus wird verarbeitet.
+    /// Takes in an audio packet from the server. Only Opus is processed.
     public func receive(_ packet: AudioPacket) {
         guard packet.codec == .opus else { return }
         if packet.payload.isEmpty {
@@ -120,8 +120,8 @@ public actor VoiceReceiver {
         if ended { endTalking(session: packet.senderSession, speaker: speaker) }
     }
 
-    /// Endmarke ohne Audiodaten: Ist nichts mehr gepuffert, endet die
-    /// Übertragung sofort, sonst nach dem letzten gepufferten Paket.
+    /// End marker without audio data: if nothing is buffered any more, the
+    /// transmission ends immediately, otherwise after the last buffered packet.
     private func endOfTransmission(session: UInt32) {
         guard let speaker = speakers[session] else { return }
         speaker.idleUnits = 0
@@ -130,7 +130,7 @@ public actor VoiceReceiver {
         }
     }
 
-    /// Ein Takt von 10 ms.
+    /// One clock tick of 10 ms.
     public func tick() {
         for (session, speaker) in speakers {
             speaker.aheadUnits = max(0, speaker.aheadUnits - 1)
@@ -199,21 +199,21 @@ public actor VoiceReceiver {
         talkContinuation.yield(TalkStateChange(session: session, isTalking: false, context: speaker.context))
     }
 
-    /// Entfernt einen Sprecher (z. B. wenn er den Server verlässt).
+    /// Removes a speaker (e.g. when they leave the server).
     public func removeSpeaker(_ session: UInt32) {
         guard let speaker = speakers.removeValue(forKey: session) else { return }
         endTalking(session: session, speaker: speaker)
     }
 
-    /// Entfernt alle Sprecher.
+    /// Removes all speakers.
     public func reset() {
         for session in Array(speakers.keys) { removeSpeaker(session) }
     }
 
-    // MARK: Takt
+    // MARK: Clock
 
-    /// Startet den 10-ms-Takt. Hinkt der Takt mehr als 200 ms hinterher,
-    /// wird er neu ausgerichtet statt nachzuholen.
+    /// Starts the 10 ms clock. If the clock lags behind by more than 200 ms,
+    /// it is realigned instead of catching up.
     public func start() {
         guard clockTask == nil else { return }
         clockTask = Task { [weak self] in
@@ -230,13 +230,13 @@ public actor VoiceReceiver {
         }
     }
 
-    /// Hält den Takt an.
+    /// Stops the clock.
     public func stop() {
         clockTask?.cancel()
         clockTask = nil
     }
 
-    /// Beendet die Ausgabeströme endgültig.
+    /// Finishes the output streams for good.
     public func finish() {
         stop()
         reset()

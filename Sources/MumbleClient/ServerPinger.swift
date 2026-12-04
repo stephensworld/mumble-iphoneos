@@ -4,14 +4,14 @@
 import MumbleProtocol
 import MumbleTransport
 
-/// Antwort eines Servers auf einen unverschlüsselten UDP-Ping (ohne Anmeldung).
+/// Response of a server to an unencrypted UDP ping (without login).
 public struct ServerPingInfo: Sendable, Equatable {
     public var version: MumbleVersion
     public var userCount: UInt32
     public var maxUserCount: UInt32
-    /// Bandbreitengrenze pro Benutzer in Bit/s.
+    /// Bandwidth limit per user in bit/s.
     public var maxBandwidthPerUser: UInt32
-    /// Laufzeit hin und zurück.
+    /// Round-trip time.
     public var latency: Duration
 
     public init(version: MumbleVersion, userCount: UInt32, maxUserCount: UInt32,
@@ -23,7 +23,7 @@ public struct ServerPingInfo: Sendable, Equatable {
         self.latency = latency
     }
 
-    /// Laufzeit in Millisekunden.
+    /// Round-trip time in milliseconds.
     public var latencyMilliseconds: Double {
         let (seconds, attoseconds) = latency.components
         return Double(seconds) * 1_000 + Double(attoseconds) / 1e15
@@ -31,21 +31,21 @@ public struct ServerPingInfo: Sendable, Equatable {
 }
 
 public enum ServerPingError: Error, Sendable, Equatable {
-    /// Keine Antwort in der vorgegebenen Zeit.
+    /// No response within the given time.
     case timeout
 }
 
-/// Fragt Version, Benutzerzahl und Bandbreite eines Servers per UDP ab, wie
-/// die Serverliste des Desktop-Clients.
+/// Queries version, user count and bandwidth of a server via UDP, like
+/// the server list of the desktop client.
 ///
-/// Gesendet wird die erweiterte Ping-Anfrage im alten Format (12 Byte), die
-/// jeder Server seit 1.2 beantwortet; die Antwort darf im alten oder im
-/// Protobuf-Format kommen. Der Zeitstempel ist die Sendezeit, daraus ergibt
-/// sich die Laufzeit.
+/// The extended ping request in the legacy format (12 bytes) is sent, which
+/// every server since 1.2 answers; the response may come in the legacy or
+/// the protobuf format. The timestamp is the send time, from which the
+/// round-trip time follows.
 public enum ServerPinger {
-    /// Sendet bis zu `attempts` Anfragen, gleichmäßig über `timeout`
-    /// verteilt, und liefert die erste passende Antwort. Der Transport wird
-    /// verbunden und danach geschlossen.
+    /// Sends up to `attempts` requests, evenly spread over `timeout`, and
+    /// returns the first matching response. The transport is connected and
+    /// closed afterwards.
     public static func ping(using transport: any DatagramTransport,
                             timeout: Duration = .seconds(3),
                             attempts: Int = 3) async throws -> ServerPingInfo {
@@ -53,7 +53,7 @@ public enum ServerPinger {
         let codec = UDPPacketCodec(format: .legacy, role: .client)
         let clock = ContinuousClock()
         let reference = clock.now
-        // Zeitstempel: Nanosekunden seit `reference`, nie 0.
+        // Timestamp: nanoseconds since `reference`, never 0.
         @Sendable func elapsedNanoseconds() -> UInt64 {
             let (seconds, attoseconds) = reference.duration(to: clock.now).components
             return UInt64(max(0, seconds)) * 1_000_000_000 + UInt64(max(0, attoseconds) / 1_000_000_000) + 1
@@ -87,8 +87,8 @@ public enum ServerPinger {
                     return nil
                 }
                 defer { group.cancelAll() }
-                // Die erste fertige Aufgabe entscheidet: eine Antwort, oder
-                // Zeitablauf bzw. Ende des Empfangs.
+                // The first finished task decides: a response, or the timeout or
+                // the end of receiving.
                 guard let first = try await group.next(), let info = first else { throw ServerPingError.timeout }
                 return info
             }
@@ -103,7 +103,7 @@ public enum ServerPinger {
 
 #if canImport(Network)
 extension ServerPinger {
-    /// Ping über das Netz (Network.framework).
+    /// Ping over the network (Network.framework).
     public static func ping(host: String, port: UInt16 = NetworkTransport.defaultPort,
                             timeout: Duration = .seconds(3)) async throws -> ServerPingInfo {
         try await ping(using: NetworkDatagramTransport(host: host, port: port), timeout: timeout)

@@ -6,10 +6,10 @@ import Foundation
 import Network
 import Security
 
-/// Client-Identität (Zertifikat mit privatem Schlüssel) aus der Keychain.
+/// Client identity (certificate with private key) from the keychain.
 public struct TLSClientIdentity: @unchecked Sendable {
-    // SecIdentity ist unveränderlich und threadsicher, aber nicht als
-    // Sendable markiert.
+    // SecIdentity is immutable and thread-safe, but not marked as
+    // Sendable.
     public let identity: SecIdentity
 
     public init(_ identity: SecIdentity) {
@@ -17,13 +17,13 @@ public struct TLSClientIdentity: @unchecked Sendable {
     }
 }
 
-/// TLS-über-TCP-Transport mit `NWConnection`.
+/// TLS-over-TCP transport with `NWConnection`.
 public final class NetworkTransport: ByteStreamTransport, @unchecked Sendable {
     public static let defaultPort: UInt16 = 64738
 
     public let incoming: AsyncThrowingStream<[UInt8], any Error>
 
-    /// Vom Server vorgelegte Kette, sobald der Handshake sie geliefert hat.
+    /// Chain presented by the server, once the handshake has delivered it.
     public var serverCertificate: ServerCertificateChain? { trustState.chain }
 
     private let connection: NWConnection
@@ -31,7 +31,7 @@ public final class NetworkTransport: ByteStreamTransport, @unchecked Sendable {
     private let incomingContinuation: AsyncThrowingStream<[UInt8], any Error>.Continuation
     private let trustState: TrustState
 
-    // Geschützt durch `lock`.
+    // Protected by `lock`.
     private let lock = NSLock()
     private var connectContinuation: CheckedContinuation<Void, any Error>?
     private var didStart = false
@@ -51,19 +51,19 @@ public final class NetworkTransport: ByteStreamTransport, @unchecked Sendable {
 
         let tls = NWProtocolTLS.Options()
         let sec = tls.securityProtocolOptions
-        // Murmur ab 1.2.x mit OpenSSL ≥ 1.0.1 spricht TLS 1.2; ältere
-        // Versionen schaltet Apple ohnehin nicht mehr frei. Kein ALPN: Mumble
-        // verhandelt keins. SNI setzt Network.framework aus dem Hostnamen
-        // (bei IP-Adressen keins), das ist für Mumble richtig.
+        // Murmur 1.2.x and later with OpenSSL ≥ 1.0.1 speaks TLS 1.2; Apple no
+        // longer enables older versions anyway. No ALPN: Mumble does not
+        // negotiate one. Network.framework sets SNI from the host name
+        // (none for IP addresses), which is correct for Mumble.
         sec_protocol_options_set_min_tls_protocol_version(sec, .TLSv12)
         if let identity, let secIdentity = sec_identity_create(identity.identity) {
             sec_protocol_options_set_local_identity(sec, secIdentity)
         }
-        // Die Kette selbst bewerten, wie Desktop-Mumble: Ohne diesen Block
-        // bricht der Handshake bei selbstsignierten Zertifikaten mit
-        // errSSLBadCert (-9808) ab. Der Block muss vor dem Erzeugen von
-        // NWParameters/NWConnection gesetzt sein, weil diese die Optionen
-        // übernehmen; später gesetzt wird er nie aufgerufen.
+        // Evaluate the chain ourselves, like desktop Mumble: without this block
+        // the handshake aborts with errSSLBadCert (-9808) for self-signed
+        // certificates. The block must be set before NWParameters/NWConnection
+        // are created, because they copy the options; if set later, it is
+        // never called.
         sec_protocol_options_set_verify_block(sec, { _, trust, complete in
             let chain = NetworkTransport.chain(from: trust, host: host, port: port)
             trustState.chain = chain
@@ -131,7 +131,7 @@ public final class NetworkTransport: ByteStreamTransport, @unchecked Sendable {
         incomingContinuation.finish()
     }
 
-    // MARK: Intern
+    // MARK: Internal
 
     private func handle(state: NWConnection.State) {
         switch state {
@@ -139,8 +139,8 @@ public final class NetworkTransport: ByteStreamTransport, @unchecked Sendable {
             resumeConnect(with: .success(()))
             receiveNext()
         case .waiting(let error):
-            // Ohne Netz oder bei abgelehnter Verbindung nicht endlos warten:
-            // die App entscheidet über einen neuen Versuch.
+            // Do not wait forever without a network or when the connection is
+            // refused: the app decides about a new attempt.
             resumeConnect(with: .failure(mapped(error)))
             connection.cancel()
         case .failed(let error):
@@ -204,7 +204,7 @@ public final class NetworkTransport: ByteStreamTransport, @unchecked Sendable {
     }
 }
 
-/// Ergebnis der Zertifikatsprüfung, geteilt zwischen Verify-Block und Transport.
+/// Result of the certificate check, shared between the verify block and the transport.
 private final class TrustState: @unchecked Sendable {
     private let lock = NSLock()
     private var _chain: ServerCertificateChain?
@@ -221,8 +221,8 @@ private final class TrustState: @unchecked Sendable {
     }
 }
 
-/// Abschluss des Verify-Blocks. Network.framework erlaubt den Aufruf von
-/// beliebigen Threads, genau einmal; der Typ ist nur nicht als Sendable markiert.
+/// Completion of the verify block. Network.framework allows calling it from
+/// any thread, exactly once; the type is just not marked as Sendable.
 private struct VerifyCompletion: @unchecked Sendable {
     let complete: sec_protocol_verify_complete_t
 

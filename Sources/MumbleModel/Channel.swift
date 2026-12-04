@@ -3,29 +3,29 @@
 
 import Foundation
 
-/// Ein Kanal auf dem Server.
+/// A channel on the server.
 public struct Channel: Sendable, Equatable, Identifiable {
-    /// Kennung des Wurzelkanals.
+    /// Identifier of the root channel.
     public static let rootID: UInt32 = 0
 
     public let id: UInt32
-    /// Elternkanal; `nil` nur beim Wurzelkanal.
+    /// Parent channel; `nil` only for the root channel.
     public var parentID: UInt32?
     public var name: String
-    /// Beschreibung, sofern der Server sie mitgeschickt hat (unter 128 Byte)
-    /// oder sie per `RequestBlob` nachgeladen wurde.
+    /// Description, if the server sent it along (under 128 bytes)
+    /// or it was loaded later via `RequestBlob`.
     public var description: String?
-    /// SHA-1 der Beschreibung, wenn sie zu lang zum Mitsenden war.
+    /// SHA-1 of the description if it was too long to be sent along.
     public var descriptionHash: Data?
     public var position: Int32
     public var isTemporary: Bool
-    /// Verknüpfte Kanäle. Verknüpfungen sind symmetrisch.
+    /// Linked channels. Links are symmetric.
     public var links: Set<UInt32>
-    /// 0 bedeutet: Servervorgabe.
+    /// 0 means: server default.
     public var maxUsers: UInt32
     public var isEnterRestricted: Bool
     public var canEnter: Bool
-    /// Rechte des eigenen Benutzers in diesem Kanal, sofern bekannt.
+    /// Permissions of the own user in this channel, if known.
     public var permissions: UInt32?
 
     public init(

@@ -8,7 +8,7 @@ import MumbleProto
 import MumbleProtocol
 import MumbleTransport
 
-/// Anmeldedaten und Kennung des Clients.
+/// Login data and identification of the client.
 public struct ClientConfiguration: Sendable {
     public var username: String
     public var password: String?
@@ -16,11 +16,11 @@ public struct ClientConfiguration: Sendable {
     public var release: String
     public var os: String
     public var osVersion: String
-    /// Abstand der TCP- und UDP-Pings.
+    /// Interval of the TCP and UDP pings.
     public var pingInterval: Duration
-    /// Kommt so lange nichts vom Server (er beantwortet jeden Ping), gilt
-    /// die Verbindung als tot und wird mit `DisconnectCause.pingTimeout`
-    /// beendet. `nil` schaltet die Prüfung ab.
+    /// If nothing arrives from the server for this long (it answers every
+    /// ping), the connection is considered dead and is ended with
+    /// `DisconnectCause.pingTimeout`. `nil` disables the check.
     public var pingTimeout: Duration?
 
     public init(username: String, password: String? = nil, tokens: [String] = [],
@@ -50,40 +50,39 @@ public struct ClientConfiguration: Sendable {
     }
 }
 
-/// Verbindungszustand für die Anzeige.
+/// Connection state for display.
 public enum ConnectionState: Sendable, Equatable {
     case idle
     case connecting
-    /// Angemeldet, Server schickt Kanäle und Benutzer.
+    /// Logged in, the server is sending channels and users.
     case synchronizing
     case connected
-    /// Getrennt; `reason` ist bei einem Fehler oder einer Ablehnung gesetzt.
+    /// Disconnected; `reason` is set on an error or a rejection.
     case disconnected(reason: String?)
 }
 
-/// Warum eine Verbindung endete; entscheidet, ob automatisch neu
-/// verbunden werden darf.
+/// Why a connection ended; decides whether reconnecting automatically
+/// is allowed.
 public enum DisconnectCause: Sendable, Equatable {
-    /// Selbst getrennt (`disconnect()`).
+    /// Disconnected by ourselves (`disconnect()`).
     case requested
-    /// Verbindungsaufbau oder Anmeldung gescheitert (Netz, TLS, Server weg).
+    /// Connection setup or login failed (network, TLS, server gone).
     case connectFailed(String)
-    /// Bestehende Verbindung abgebrochen oder vom Server geschlossen.
+    /// Existing connection aborted or closed by the server.
     case connectionLost(String?)
-    /// Zu lange nichts vom Server gehört.
+    /// Nothing heard from the server for too long.
     case pingTimeout
-    /// Serverzertifikat abgelehnt (vom Benutzer oder der Richtlinie).
+    /// Server certificate rejected (by the user or the policy).
     case certificateRejected
-    /// Anmeldung abgelehnt.
+    /// Login rejected.
     case rejected(MumbleProto_Reject.RejectType?, reason: String?)
-    /// Vom Server entfernt (gekickt oder gebannt).
+    /// Removed by the server (kicked or banned).
     case removed(reason: String?, banned: Bool)
 
-    /// Neu verbinden ist sinnvoll: Netz- und Serverprobleme ja; eigene
-    /// Trennung, Kick, Bann, falsches Passwort oder abgelehntes Zertifikat
-    /// nein. „Name vergeben“ gilt als vorübergehend, weil nach einem
-    /// Netzwechsel die alte Sitzung noch bis zum Zeitlimit des Servers
-    /// besteht.
+    /// Reconnecting makes sense: network and server problems yes; own
+    /// disconnect, kick, ban, wrong password or rejected certificate
+    /// no. "Name in use" counts as temporary, because after a network
+    /// change the old session still exists until the server's timeout.
     public var allowsReconnect: Bool {
         switch self {
         case .connectFailed, .connectionLost, .pingTimeout:
@@ -100,7 +99,7 @@ public enum DisconnectCause: Sendable, Equatable {
         }
     }
 
-    /// Ursache aus einem Fehler beim Verbindungsaufbau.
+    /// Cause from an error during connection setup.
     public init(connectError error: any Error) {
         if case TransportError.serverCertificateRejected = error {
             self = .certificateRejected
@@ -110,37 +109,37 @@ public enum DisconnectCause: Sendable, Equatable {
     }
 }
 
-/// Fassade für die App: Control-Verbindung, Server-Zustand, Sprachkanal und
-/// Empfang in einem Objekt.
+/// Facade for the app: control connection, server state, voice channel and
+/// receiving in one object.
 ///
 /// ```swift
 /// let client = MumbleClient(controlTransport: tls, datagramTransport: udp,
 ///                           configuration: .init(username: "DL4STE"))
 /// try await client.connect()
 /// for await state in await client.session.snapshots() { … }
-/// for await frame in client.voiceFrames { … }   // PCM pro Sprecher
+/// for await frame in client.voiceFrames { … }   // PCM per speaker
 /// client.processMicrophone(samples)              // 48 kHz mono
-/// client.setTransmitting(true)                   // Sprechtaste
+/// client.setTransmitting(true)                   // push-to-talk
 /// ```
 public actor MumbleClient {
     public let session = ServerSession()
     public let receiver: VoiceReceiver
     public let voice: VoiceChannel
     public let configuration: ClientConfiguration
-    /// Kodierung und Sendeentscheidung für das Mikrofon.
+    /// Encoding and transmit decision for the microphone.
     public nonisolated let transmitter: VoiceTransmitter
 
-    /// Dekodierte Sprache aller Sprecher im 10-ms-Takt.
+    /// Decoded speech of all speakers at a 10 ms pace.
     public nonisolated var voiceFrames: AsyncStream<DecodedVoiceFrame> { receiver.frames }
-    /// Änderungen des Verbindungszustands.
+    /// Changes of the connection state.
     public nonisolated let connectionStates: AsyncStream<ConnectionState>
 
     public private(set) var connectionState: ConnectionState = .idle
-    /// Grund der Trennung, sobald `connectionState` `.disconnected` ist.
+    /// Reason for the disconnect, once `connectionState` is `.disconnected`.
     public private(set) var disconnectCause: DisconnectCause?
 
-    /// Vom Server vorgelegte Zertifikatskette (mit Fingerabdrücken), sobald
-    /// der TLS-Handshake sie geliefert hat.
+    /// Certificate chain presented by the server (with fingerprints), once
+    /// the TLS handshake has delivered it.
     public nonisolated var serverCertificate: ServerCertificateChain? { controlTransport.serverCertificate }
 
     private let control: ControlConnection
@@ -149,9 +148,9 @@ public actor MumbleClient {
     private var tasks: [Task<Void, Never>] = []
     private var pingTask: Task<Void, Never>?
     private var watchdogTask: Task<Void, Never>?
-    /// Letzte Nachricht vom Server (für `pingTimeout`).
+    /// Last message from the server (for `pingTimeout`).
     private var lastReceived = ContinuousClock.now
-    /// Eigene Stummschaltung vor „selbst taub“.
+    /// Own mute state before "self-deafened".
     private var mutedBeforeDeaf = false
 
     public init(controlTransport: any ByteStreamTransport,
@@ -173,10 +172,10 @@ public actor MumbleClient {
             of: ConnectionState.self, bufferingPolicy: .bufferingNewest(16))
     }
 
-    // MARK: Verbinden
+    // MARK: Connecting
 
-    /// Baut die Verbindung auf und meldet sich an. Kehrt nach dem Senden der
-    /// Anmeldung zurück; `connected` folgt mit `ServerSync`.
+    /// Establishes the connection and logs in. Returns after the login has
+    /// been sent; `connected` follows with `ServerSync`.
     public func connect() async throws {
         guard connectionState == .idle else { throw TransportError.alreadyConnected }
         setState(.connecting)
@@ -208,7 +207,7 @@ public actor MumbleClient {
         startPinging()
     }
 
-    /// Wartet, bis der Server die Anmeldung abgeschlossen oder abgelehnt hat.
+    /// Waits until the server has completed or rejected the login.
     public func waitUntilSynchronized(timeout: Duration = .seconds(10)) async throws {
         let deadline = ContinuousClock.now + timeout
         while ContinuousClock.now < deadline {
@@ -221,11 +220,11 @@ public actor MumbleClient {
         throw ClientError.timeout
     }
 
-    /// Trennt die Verbindung.
+    /// Disconnects.
     public func disconnect() async {
-        // Grund vor dem ersten `await` festhalten: Sonst meldet der Lese-
-        // Task beim Ende des Nachrichtenstroms (Actor-Reentrancy) einen
-        // Verbindungsverlust statt der eigenen Trennung.
+        // Record the reason before the first `await`: otherwise the reading
+        // task reports a connection loss instead of our own disconnect when the
+        // message stream ends (actor reentrancy).
         if case .disconnected = connectionState {} else {
             disconnectCause = .requested
             setState(.disconnected(reason: nil))
@@ -241,9 +240,9 @@ public actor MumbleClient {
         statesContinuation.finish()
     }
 
-    // MARK: Aktionen
+    // MARK: Actions
 
-    /// Wechselt den eigenen Benutzer in einen Kanal.
+    /// Moves the own user into a channel.
     public func joinChannel(_ channelID: UInt32) async throws {
         guard let own = await session.state.ownSession else { throw ClientError.notSynchronized }
         var move = MumbleProto_UserState()
@@ -252,9 +251,9 @@ public actor MumbleClient {
         try await control.send(.userState(move))
     }
 
-    /// Sendet eine Textnachricht (Klartext, wird als HTML maskiert) und
-    /// liefert sie als Eintrag für den eigenen Chatverlauf. Der Server
-    /// schickt eigene Nachrichten nicht zurück.
+    /// Sends a text message (plain text, escaped as HTML) and returns it as
+    /// an entry for the own chat history. The server does not send own
+    /// messages back.
     @discardableResult
     public func sendTextMessage(_ text: String, to target: TextMessageTarget) async throws -> ChatMessage {
         let state = await session.state
@@ -276,23 +275,23 @@ public actor MumbleClient {
                            target: target, state: state)
     }
 
-    /// Fordert eine zu lange Kanalbeschreibung an; sie kommt als
-    /// `ChannelState` und steht danach in `Channel.description`.
+    /// Requests a channel description that was too long; it arrives as
+    /// `ChannelState` and is then available in `Channel.description`.
     public func requestChannelDescription(_ channelID: UInt32) async throws {
         var request = MumbleProto_RequestBlob()
         request.channelDescription = [channelID]
         try await control.send(.requestBlob(request))
     }
 
-    /// Fordert einen zu langen Benutzerkommentar an.
+    /// Requests a user comment that was too long.
     public func requestUserComment(_ session: UInt32) async throws {
         var request = MumbleProto_RequestBlob()
         request.sessionComment = [session]
         try await control.send(.requestBlob(request))
     }
 
-    /// Registriert den eigenen Benutzer auf dem Server (mit dem Zertifikat
-    /// der Verbindung), wie „Registrieren“ im Desktop-Client.
+    /// Registers the own user on the server (with the certificate of the
+    /// connection), like "Register" in the desktop client.
     public func registerSelf() async throws {
         guard let own = await session.state.ownSession else { throw ClientError.notSynchronized }
         var state = MumbleProto_UserState()
@@ -301,12 +300,12 @@ public actor MumbleClient {
         try await control.send(.userState(state))
     }
 
-    /// Sendet eine beliebige Control-Nachricht.
+    /// Sends an arbitrary control message.
     public func send(_ message: ControlMessage) async throws {
         try await control.send(message)
     }
 
-    /// Sendet ein Audiopaket (Opus) über UDP oder den Tunnel.
+    /// Sends an audio packet (Opus) via UDP or the tunnel.
     public func sendAudio(_ packet: AudioPacket, forceTunnel: Bool = false) async {
         await voice.send(packet, forceTunnel: forceTunnel)
     }
@@ -315,54 +314,54 @@ public actor MumbleClient {
         await voice.status()
     }
 
-    // MARK: Senden
+    // MARK: Transmitting
 
-    /// Aufgenommene Samples (48 kHz mono, -1…1) aus der Aufnahme. Darf von
-    /// jedem Thread aus aufgerufen werden, gedacht für die serielle Queue
-    /// der Aufnahme. Pakete gehen über UDP oder den Tunnel hinaus.
+    /// Recorded samples (48 kHz mono, -1…1) from recording. May be called
+    /// from any thread, intended for the serial queue of the recording.
+    /// Packets go out via UDP or the tunnel.
     public nonisolated func processMicrophone(_ samples: [Float]) {
         transmitter.process(samples)
     }
 
-    /// Sprechtaste gedrückt (`true`) oder losgelassen. Wirkt im Modus
-    /// `pushToTalk`.
+    /// Push-to-talk button pressed (`true`) or released. Effective in
+    /// `pushToTalk` mode.
     public nonisolated func setTransmitting(_ pressed: Bool) {
         transmitter.setPushToTalk(pressed)
     }
 
-    /// Sprechtaste drücken.
+    /// Press the push-to-talk button.
     public nonisolated func pressPushToTalk() { setTransmitting(true) }
 
-    /// Sprechtaste loslassen.
+    /// Release the push-to-talk button.
     public nonisolated func releasePushToTalk() { setTransmitting(false) }
 
-    /// Tatsächlich verwendete Sendewerte: `transmitSettings`, angepasst an
-    /// die Bandbreitengrenze des Servers (`ServerSync.max_bandwidth`) und
-    /// den Weg (UDP oder Tunnel).
+    /// Transmit values actually used: `transmitSettings`, adapted to the
+    /// bandwidth limit of the server (`ServerSync.max_bandwidth`) and the
+    /// path (UDP or tunnel).
     public nonisolated var effectiveTransmitSettings: TransmitSettings { transmitter.effectiveSettings }
 
-    /// Tatsächlich verwendete Opus-Bitrate in Bit/s.
+    /// Opus bitrate actually used in bit/s.
     public nonisolated var effectiveBitrate: Int { transmitter.effectiveBitrate }
 
-    /// Sendemodus, Bitrate, Paketlänge, Schwellen der Sprachaktivierung.
+    /// Transmit mode, bitrate, packet length, voice activation thresholds.
     public nonisolated var transmitSettings: TransmitSettings {
         get { transmitter.settings }
         set { transmitter.settings = newValue }
     }
 
-    /// Wechselt den Sendemodus.
+    /// Changes the transmit mode.
     public nonisolated func setTransmitMode(_ mode: TransmitMode) {
         transmitter.settings.mode = mode
     }
 
-    /// Beendet eine laufende eigene Übertragung mit Endmarke, etwa wenn
-    /// die Aufnahme unterbrochen wird.
+    /// Ends an ongoing own transmission with an end marker, e.g. when
+    /// recording is interrupted.
     public nonisolated func endTransmission() {
         transmitter.finish()
     }
 
-    /// Selbst stumm schalten oder aufheben. Wie im Desktop-Client hebt das
-    /// Aufheben auch „selbst taub“ auf.
+    /// Self-mute or unmute. As in the desktop client, unmuting also
+    /// lifts "self-deafened".
     public func setSelfMute(_ muted: Bool) async throws {
         guard let own = await session.state.ownUser else { throw ClientError.notSynchronized }
         var state = MumbleProto_UserState()
@@ -373,8 +372,8 @@ public actor MumbleClient {
         transmitter.setMuted(muted || own.isMuted || own.isSuppressed)
     }
 
-    /// Selbst taub schalten oder aufheben. Taub schließt stumm ein; beim
-    /// Aufheben gilt wieder die Stummschaltung von vorher.
+    /// Self-deafen or undeafen. Deafened implies muted; when undeafening,
+    /// the previous mute state applies again.
     public func setSelfDeaf(_ deafened: Bool) async throws {
         guard let own = await session.state.ownUser else { throw ClientError.notSynchronized }
         var state = MumbleProto_UserState()
@@ -390,7 +389,7 @@ public actor MumbleClient {
         transmitter.setMuted(state.selfMute || own.isMuted || own.isSuppressed)
     }
 
-    // MARK: Intern
+    // MARK: Internal
 
     private func setState(_ state: ConnectionState) {
         guard state != connectionState else { return }
@@ -431,7 +430,7 @@ public actor MumbleClient {
         let transmitter = self.transmitter
         tasks.append(Task {
             for await packet in transmitter.packets {
-                // Im Tunnel ist der Overhead größer; die Bitrate folgt dem Weg.
+                // The overhead is larger in the tunnel; the bitrate follows the path.
                 let path = await voice.send(packet)
                 if path != .none { transmitter.setUsesTunnel(path == .tunnel) }
             }
@@ -449,7 +448,7 @@ public actor MumbleClient {
         let voice = self.voice
         let control = self.control
         pingTask = Task {
-            // Erste UDP-Pings schneller, damit der Weg früh feststeht.
+            // First UDP pings faster, so that the path is settled early.
             var delays: [Duration] = [.seconds(1), .seconds(2)]
             while !Task.isCancelled {
                 let delay = delays.isEmpty ? interval : delays.removeFirst()
@@ -472,8 +471,8 @@ public actor MumbleClient {
         }
     }
 
-    /// Beendet die Verbindung, wenn seit `timeout` nichts vom Server kam.
-    /// Liefert `true`, wenn sie beendet wurde.
+    /// Ends the connection if nothing came from the server since `timeout`.
+    /// Returns `true` if it was ended.
     private func checkPingTimeout(_ timeout: Duration) async -> Bool {
         guard ContinuousClock.now - lastReceived > timeout else { return false }
         if case .disconnected = connectionState { return true }
@@ -492,7 +491,7 @@ public actor MumbleClient {
             await voice.setFormat(UDPPacketFormat(client: .client, server: MumbleVersion(message: version)))
         case .cryptSetup(let setup):
             await voice.handleCryptSetup(setup)
-            // Neuer Schlüssel während der Verbindung: UDP ggf. erst jetzt starten.
+            // New key during the connection: start UDP now if necessary.
             if connectionState == .connected { await voice.startUDP() }
         case .ping(let ping):
             await voice.handleServerPing(ping)
@@ -505,7 +504,7 @@ public actor MumbleClient {
         let events = await session.handle(message)
         switch message {
         case .serverSync, .serverConfig:
-            // Bandbreitengrenze des Servers: Bitrate ggf. senken.
+            // Bandwidth limit of the server: lower the bitrate if necessary.
             let limit = await session.state.configuration.maxBandwidth
             transmitter.setBandwidthLimit(limit.map { Int($0) })
         default:
@@ -513,7 +512,7 @@ public actor MumbleClient {
         }
         if case .userState(let state) = message, let own = await session.state.ownUser,
            state.session == own.session {
-            // Stumm (selbst, vom Server oder unterdrückt): nichts senden.
+            // Muted (by ourselves, by the server or suppressed): transmit nothing.
             transmitter.setMuted(own.isSelfMuted || own.isMuted || own.isSuppressed)
         }
         for event in events {
@@ -546,23 +545,23 @@ public actor MumbleClient {
     }
 }
 
-/// Fehler der Fassade.
+/// Errors of the facade.
 public enum ClientError: Error, Sendable, Equatable {
     case notSynchronized
     case timeout
     case disconnected(String?)
     case emptyMessage
-    /// Nachricht länger als vom Server erlaubt (Bytes).
+    /// Message longer than the server allows (bytes).
     case messageTooLong(limit: Int)
 }
 
 #if canImport(Network)
 extension MumbleClient {
-    /// Client über das Netz (TLS über TCP und UDP mit Network.framework).
+    /// Client over the network (TLS over TCP and UDP with Network.framework).
     ///
-    /// Selbstsignierte Serverzertifikate verlangen eine Richtlinie, etwa
+    /// Self-signed server certificates require a policy, such as
     /// `.askUser { chain in print(chain.sha256Fingerprint ?? "?"); return accept }`
-    /// oder `.pinned(["AB:CD:…"])`.
+    /// or `.pinned(["AB:CD:…"])`.
     public static func network(
         host: String,
         port: UInt16 = NetworkTransport.defaultPort,

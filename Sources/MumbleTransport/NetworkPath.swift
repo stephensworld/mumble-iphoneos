@@ -1,20 +1,20 @@
 // Copyright (C) 2026 Stephan Eichmeier, DL4STE
 // SPDX-License-Identifier: BSD-3-Clause
 
-/// Zustand des Netzwegs, unabhängig von Network.framework (damit die
-/// Entscheidung über einen Neuaufbau auch unter Linux getestet werden kann).
+/// State of the network path, independent of Network.framework (so that
+/// the decision about reconnecting can be tested on Linux too).
 public struct NetworkPathSnapshot: Sendable, Equatable {
     public enum Interface: String, Sendable, Equatable {
         case wifi, cellular, wiredEthernet, loopback, other
     }
 
-    /// Ein Weg ins Netz besteht.
+    /// A path to the network exists.
     public var isSatisfied: Bool
-    /// Verfügbare Schnittstellen, bevorzugte zuerst.
+    /// Available interfaces, preferred first.
     public var interfaces: [Interface]
-    /// Teuer (Mobilfunk, persönlicher Hotspot).
+    /// Expensive (cellular, personal hotspot).
     public var isExpensive: Bool
-    /// Datensparmodus.
+    /// Low Data Mode.
     public var isConstrained: Bool
 
     public init(isSatisfied: Bool, interfaces: [Interface], isExpensive: Bool = false, isConstrained: Bool = false) {
@@ -24,17 +24,17 @@ public struct NetworkPathSnapshot: Sendable, Equatable {
         self.isConstrained = isConstrained
     }
 
-    /// Bevorzugte Schnittstelle.
+    /// Preferred interface.
     public var primary: Interface? { isSatisfied ? interfaces.first : nil }
 
-    /// Muss eine Verbindung, die über `previous` aufgebaut wurde, für
-    /// diesen Weg neu aufgebaut werden?
+    /// Does a connection that was established over `previous` have to be
+    /// re-established for this path?
     ///
-    /// - Netz wieder da (vorher keins): ja.
-    /// - Bisherige Schnittstelle verschwunden (WLAN weg, jetzt Mobilfunk): ja.
-    /// - Von Mobilfunk zu WLAN oder Kabel: ja; die alte Verbindung liefe
-    ///   zwar über Mobilfunk weiter, kostet aber Datenvolumen.
-    /// - Sonst (gleiche Schnittstelle, nur Details): nein.
+    /// - Network back (none before): yes.
+    /// - Previous interface gone (Wi-Fi gone, now cellular): yes.
+    /// - From cellular to Wi-Fi or wired: yes; the old connection would keep
+    ///   running over cellular, but it costs data volume.
+    /// - Otherwise (same interface, only details): no.
     public func requiresReconnect(from previous: NetworkPathSnapshot) -> Bool {
         guard isSatisfied else { return false }
         guard previous.isSatisfied else { return true }
@@ -43,7 +43,7 @@ public struct NetworkPathSnapshot: Sendable, Equatable {
         return old == .cellular && (new == .wifi || new == .wiredEthernet)
     }
 
-    /// Kurzbeschreibung für das Protokoll, etwa „WLAN“ oder „kein Netz“.
+    /// Short description for the log and the status line, such as "Wi-Fi" or "No network".
     public var summary: String {
         guard let primary else { return "kein Netz" }
         var text = primary.displayName
@@ -93,8 +93,8 @@ extension NetworkPathSnapshot.Interface {
     }
 }
 
-/// Beobachtet den Netzweg mit `NWPathMonitor`. Der erste Wert kommt kurz
-/// nach dem Start; danach jede Änderung. `cancel()` beendet den Strom.
+/// Observes the network path with `NWPathMonitor`. The first value arrives
+/// shortly after the start; after that every change. `cancel()` ends the stream.
 public final class NetworkPathMonitor: @unchecked Sendable {
     public let updates: AsyncStream<NetworkPathSnapshot>
 
@@ -116,7 +116,7 @@ public final class NetworkPathMonitor: @unchecked Sendable {
         cancel()
     }
 
-    /// Aktueller Weg (nach dem ersten Update gültig).
+    /// Current path (valid after the first update).
     public var current: NetworkPathSnapshot { NetworkPathSnapshot(monitor.currentPath) }
 
     public func cancel() {

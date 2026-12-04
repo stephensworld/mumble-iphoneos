@@ -7,42 +7,42 @@ import MumbleProto
 import MumbleProtocol
 import MumbleTransport
 
-/// Weg, über den Sprache gerade läuft.
+/// Path voice is currently taking.
 public enum VoicePath: Sendable, Equatable {
-    /// Noch kein Schlüssel vom Server.
+    /// No key from the server yet.
     case none
-    /// Verschlüsseltes UDP; der Server beantwortet unsere UDP-Pings.
+    /// Encrypted UDP; the server answers our UDP pings.
     case udp
-    /// Über die TLS-Verbindung (`UDPTunnel`), weil UDP nicht durchkommt.
+    /// Through the TLS connection (`UDPTunnel`), because UDP does not get through.
     case tunnel
 }
 
-/// Zustand des Sprachkanals für Anzeige und Diagnose.
+/// State of the voice channel for display and diagnostics.
 public struct VoiceStatus: Sendable, Equatable {
     public var path: VoicePath
-    /// Laufzeit des letzten UDP-Pings in Millisekunden.
+    /// Round-trip time of the last UDP ping in milliseconds.
     public var udpPingMilliseconds: Double?
-    /// Statistik der empfangenen UDP-Pakete.
+    /// Statistics of the received UDP packets.
     public var local: PacketStats
-    /// Statistik laut Server über unsere UDP-Pakete.
+    /// Statistics according to the server about our UDP packets.
     public var remote: PacketStats
     public var format: UDPPacketFormat
     public var udpPacketsReceived: Int
     public var tunnelPacketsReceived: Int
 }
 
-/// Sprachkanal einer Verbindung: OCB2-Verschlüsselung, UDP-Ping, Wahl
-/// zwischen UDP und Tunnel, Dekodieren der Pakete.
+/// Voice channel of a connection: OCB2 encryption, UDP ping, choice
+/// between UDP and tunnel, decoding of the packets.
 ///
-/// Nachrichten, die über TCP gehen müssen (Antworten auf `CryptSetup`,
-/// Resync-Anforderungen, getunnelte Audiopakete), erscheinen in
-/// `controlRequests`; der Besitzer sendet sie über die Control-Verbindung.
-/// Empfangene Audiopakete (aus UDP und Tunnel) erscheinen in `audio`.
+/// Messages that must go via TCP (responses to `CryptSetup`, resync
+/// requests, tunneled audio packets) appear in `controlRequests`; the
+/// owner sends them over the control connection.
+/// Received audio packets (from UDP and the tunnel) appear in `audio`.
 ///
-/// Wahl des Wegs wie im Desktop-Client: Solange keine UDP-Ping-Antwort
-/// kam oder die letzte älter als `udpTimeout` ist, wird getunnelt. Der
-/// Server entscheidet für seine Richtung selbst: Er sendet per UDP, sobald
-/// er von uns gültige UDP-Pakete bekommt, sonst über den Tunnel.
+/// Path selection as in the desktop client: as long as no UDP ping response
+/// has arrived or the last one is older than `udpTimeout`, voice is tunneled.
+/// The server decides for its direction itself: it sends via UDP as soon as
+/// it receives valid UDP packets from us, otherwise through the tunnel.
 public actor VoiceChannel {
     public nonisolated let audio: AsyncStream<AudioPacket>
     public nonisolated let controlRequests: AsyncStream<ControlMessage>
@@ -61,7 +61,7 @@ public actor VoiceChannel {
     private var tunnelPacketsReceived = 0
     private var closed = false
 
-    /// Nach so langer Zeit ohne UDP-Ping-Antwort wird getunnelt.
+    /// After this long without a UDP ping response, voice is tunneled.
     public let udpTimeout: Duration
 
     public init(datagram: (any DatagramTransport)?, format: UDPPacketFormat = .protobuf,
@@ -73,7 +73,7 @@ public actor VoiceChannel {
         (controlRequests, controlContinuation) = AsyncStream.makeStream(of: ControlMessage.self)
     }
 
-    // MARK: Zustand
+    // MARK: State
 
     public var format: UDPPacketFormat { codec.format }
 
@@ -83,7 +83,7 @@ public actor VoiceChannel {
 
     public var hasKey: Bool { crypt.isValid }
 
-    /// Aktueller Weg für ausgehende Sprache.
+    /// Current path for outgoing voice.
     public func path(now: ContinuousClock.Instant = .now) -> VoicePath {
         guard crypt.isValid else { return .none }
         if datagram != nil, let lastUDPPingReply, now - lastUDPPingReply < udpTimeout {
@@ -104,10 +104,10 @@ public actor VoiceChannel {
         )
     }
 
-    // MARK: Control-Nachrichten
+    // MARK: Control messages
 
-    /// Verarbeitet `CryptSetup` wie der Desktop-Client: vollständiger
-    /// Schlüssel, Resync der Server-Nonce, oder Anfrage nach unserer Nonce.
+    /// Handles `CryptSetup` like the desktop client: complete key, resync of
+    /// the server nonce, or a request for our nonce.
     public func handleCryptSetup(_ message: MumbleProto_CryptSetup) {
         if message.hasKey && message.hasClientNonce && message.hasServerNonce {
             crypt.setKey([UInt8](message.key), clientNonce: [UInt8](message.clientNonce),
@@ -124,12 +124,12 @@ public actor VoiceChannel {
         }
     }
 
-    /// Übernimmt die Statistik, die der Server im TCP-Ping meldet.
+    /// Takes over the statistics the server reports in the TCP ping.
     public func handleServerPing(_ ping: MumbleProto_Ping) {
         crypt.remoteStats = PacketStats(good: ping.good, late: ping.late, lost: ping.lost, resync: ping.resync)
     }
 
-    /// TCP-Ping mit unserer Empfangsstatistik.
+    /// TCP ping with our receive statistics.
     public func makeControlPing(now: ContinuousClock.Instant = .now) -> MumbleProto_Ping {
         var ping = MumbleProto_Ping()
         ping.timestamp = microseconds(since: epoch, until: now)
@@ -146,7 +146,7 @@ public actor VoiceChannel {
         return ping
     }
 
-    /// Getunneltes Sprachpaket aus der TCP-Verbindung (unverschlüsselt).
+    /// Tunneled voice packet from the TCP connection (unencrypted).
     public func handleTunnel(_ bytes: [UInt8]) {
         guard case .audio(let packet)? = codec.decode(bytes) else { return }
         tunnelPacketsReceived += 1
@@ -155,15 +155,15 @@ public actor VoiceChannel {
 
     // MARK: UDP
 
-    /// Öffnet den UDP-Kanal und sendet einen ersten Ping. Ohne Datagramm-
-    /// Transport oder Schlüssel geschieht nichts.
+    /// Opens the UDP channel and sends a first ping. Without a datagram
+    /// transport or key, nothing happens.
     public func startUDP() async {
         guard let datagram, !udpStarted, !closed, crypt.isValid else { return }
         udpStarted = true
         do {
             try await datagram.connect()
         } catch {
-            // UDP nicht verfügbar: es bleibt beim Tunnel.
+            // UDP not available: stay with the tunnel.
             return
         }
         let incoming = datagram.incoming
@@ -176,7 +176,7 @@ public actor VoiceChannel {
         await sendUDPPing()
     }
 
-    /// Sendet einen verschlüsselten UDP-Ping.
+    /// Sends an encrypted UDP ping.
     public func sendUDPPing(now: ContinuousClock.Instant = .now) async {
         guard let datagram, udpStarted, !closed else { return }
         let ping = UDPPing(timestamp: microseconds(since: epoch, until: now))
@@ -184,7 +184,7 @@ public actor VoiceChannel {
         try? await datagram.send(encrypted)
     }
 
-    /// Verarbeitet ein empfangenes (verschlüsseltes) Datagramm.
+    /// Handles a received (encrypted) datagram.
     public func receiveDatagram(_ bytes: [UInt8], now: ContinuousClock.Instant = .now) {
         guard crypt.isValid, bytes.count >= 5 else { return }
         guard let plain = crypt.decrypt(bytes, now: now) else {
@@ -206,10 +206,10 @@ public actor VoiceChannel {
         }
     }
 
-    // MARK: Senden
+    // MARK: Transmitting
 
-    /// Sendet ein Audiopaket über UDP oder den Tunnel, je nach `path()`.
-    /// Liefert den genommenen Weg (`.none`: nicht gesendet).
+    /// Sends an audio packet via UDP or the tunnel, depending on `path()`.
+    /// Returns the path taken (`.none`: not sent).
     @discardableResult
     public func send(_ packet: AudioPacket, forceTunnel: Bool = false) async -> VoicePath {
         guard !closed, let bytes = try? codec.encode(packet) else { return .none }
@@ -223,7 +223,7 @@ public actor VoiceChannel {
         return .none
     }
 
-    /// Schließt UDP und beendet beide Ströme.
+    /// Closes UDP and finishes both streams.
     public func close() async {
         guard !closed else { return }
         closed = true
