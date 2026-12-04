@@ -3,22 +3,36 @@
   "strings" : {
     "NSLocalNetworkUsageDescription" : {
       "comment" : "Privacy - Local Network Usage Description",
+      "extractionState" : "extracted_with_value",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Die App verbindet sich mit Mumble-Servern, auch im lokalen Netz."
           }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The app connects to Mumble servers, including on the local network."
+          }
         }
       }
     },
     "NSMicrophoneUsageDescription" : {
       "comment" : "Privacy - Microphone Usage Description",
+      "extractionState" : "extracted_with_value",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Die App überträgt deine Stimme in den Mumble-Kanal, wenn du sendest (Sprechtaste, Sprachaktivierung oder Dauersenden)."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The app transmits your voice to the Mumble channel when you transmit (push to talk, voice activation or continuous transmission)."
           }
         }
       }
