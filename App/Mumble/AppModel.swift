@@ -5,6 +5,7 @@ import AudioToolbox
 import Foundation
 import MumbleKit
 import Observation
+import UIKit
 import UserNotifications
 
 /// State of the app: connection, client, server state, audio, chat.
@@ -330,10 +331,15 @@ final class AppModel {
             await self.startMicrophone(engine: output, microphone: microphone)
             // Watchdog: keeps the engine running (and with it the app in the
             // background) even if a change stops it while nobody speaks.
+            // Backs off after failed repairs; skipped during an interruption.
+            var schedule = AudioWatchdogSchedule(baseInterval: Self.audioWatchdogInterval,
+                                                 maximumInterval: Self.audioWatchdogMaximumInterval)
             while !Task.isCancelled {
-                do { try await Task.sleep(for: Self.audioWatchdogInterval) } catch { return }
+                do { try await Task.sleep(for: schedule.nextInterval) } catch { return }
                 guard self.output === output else { return }
-                self.checkAudio(reason: "watchdog")
+                guard AudioWatchdogSchedule.shouldCheck(isAudioSuspended: self.isAudioSuspended) else { continue }
+                let check = await self.runAudioCheck(output, reason: "watchdog")
+                if case .stopped = check { schedule.record(success: false) } else { schedule.record(success: true) }
             }
         })
         hardwareButtons.update(enabled: AppSettings.headsetButtonPushToTalk, title: serverName ?? "Mumble",
@@ -675,6 +681,8 @@ final class AppModel {
     /// suspends the app in the background as soon as the engine stops, so
     /// a stopped engine must not wait for the next voice frame.
     static let audioWatchdogInterval: Duration = .seconds(5)
+    /// Upper limit of the interval after repeated failed repairs.
+    static let audioWatchdogMaximumInterval: Duration = .seconds(60)
 
     /// The app comes to the foreground or goes to the background. Going to
     /// the background never stops audio or the connection: the engine has
@@ -691,7 +699,7 @@ final class AppModel {
         for action in actions {
             switch action {
             case .ensureAudioRunning:
-                checkAudio(reason: isActive ? "foreground" : "background", reactivatingSession: !isActive)
+                checkAudio(isForeground: isActive)
             case .resumeAudio:
                 // In the foreground the app is always allowed to restart audio.
                 let started = audioStart
@@ -706,28 +714,46 @@ final class AppModel {
         }
     }
 
-    /// Checks the audio engine, repairs it if needed and logs the state
-    /// when something was wrong (or always, when going to the background).
-    private func checkAudio(reason: String, reactivatingSession: Bool = false) {
+    /// Checks the audio engine on a change between foreground and
+    /// background. In the background under a background task, so that the
+    /// check finishes even if iOS would otherwise suspend the app first.
+    /// In the foreground an interruption whose end was never reported is
+    /// resumed.
+    private func checkAudio(isForeground: Bool) {
         guard let output else { return }
         let started = audioStart
-        let canStartCapture = isInForeground
+        let backgroundTask = isForeground ? nil : BackgroundActivity(name: "Audio check")
         Task {
             await started?.value
-            let check = await output.ensureRunning(reactivatingSession: reactivatingSession,
-                                                   canStartCapture: canStartCapture)
-            if case .ok = check, !reactivatingSession { return }
-            let state = await output.diagnostics()
-            switch check {
-            case .ok:
-                if reactivatingSession { self.log.add("Audio (\(reason)): \(state)") }
-            case .restarted:
-                self.isAudioSuspended = false
-                self.log.add("Audio engine was stopped, restarted (\(reason)): \(state)")
-            case .stopped:
-                self.log.add("Audio engine stopped, restart failed (\(reason)): \(state)")
+            let check = await self.runAudioCheck(output, reason: isForeground ? "foreground" : "background",
+                                                 reactivatingSession: !isForeground)
+            if case .ok(let health) = check,
+               AudioLifecycle.shouldResume(after: health, isForegroundTransition: isForeground) {
+                self.log.add("Audio still interrupted, resuming in the foreground")
+                self.resumeAudio()
             }
+            backgroundTask?.end()
         }
+    }
+
+    /// Checks the audio engine, repairs it if needed and logs the state
+    /// when something was wrong (or always, when going to the background).
+    private func runAudioCheck(_ output: VoiceAudioEngine, reason: String,
+                               reactivatingSession: Bool = false) async -> VoiceAudioEngine.Check {
+        let check = await output.ensureRunning(reactivatingSession: reactivatingSession,
+                                               canStartCapture: isInForeground)
+        if case .ok = check, !reactivatingSession { return check }
+        let state = await output.diagnostics()
+        switch check {
+        case .ok:
+            log.add("Audio (\(reason)): \(state)")
+        case .restarted:
+            isAudioSuspended = false
+            log.add("Audio engine was stopped, restarted (\(reason)): \(state)")
+        case .stopped:
+            log.add("Audio engine stopped, restart failed (\(reason)): \(state)")
+        }
+        return check
     }
 
     // MARK: Network path
@@ -1031,6 +1057,25 @@ final class AppModel {
         case .udp: "UDP"
         case .tunnel: String(localized: "TCP tunnel")
         }
+    }
+}
+
+/// Extra time from iOS for a short piece of work on the way to the
+/// background. Ends itself when the time runs out.
+@MainActor
+private final class BackgroundActivity {
+    private var identifier: UIBackgroundTaskIdentifier = .invalid
+
+    init(name: String) {
+        identifier = UIApplication.shared.beginBackgroundTask(withName: name) { [weak self] in
+            self?.end()
+        }
+    }
+
+    func end() {
+        guard identifier != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(identifier)
+        identifier = .invalid
     }
 }
 

@@ -99,12 +99,10 @@ public actor VoiceAudioEngine {
     private var players: [UInt32: Player] = [:]
     /// Plays silence in a loop so that the output is always pulled.
     private var keepAliveNode: AVAudioPlayerNode?
-    private lazy var silence: AVAudioPCMBuffer? = {
-        let frames = AVAudioFrameCount(MumbleAudioFormat.sampleRate / 10)   // 100 ms
-        guard let buffer = AVAudioPCMBuffer(pcmFormat: playbackFormat, frameCapacity: frames) else { return nil }
-        buffer.frameLength = frames   // zero-initialized
-        return buffer
-    }()
+    /// 100 ms of silence for the keep-alive node (created in `attachKeepAlive`).
+    private var silence: AVAudioPCMBuffer?
+    /// Start errors are not reported while a fallback may still succeed.
+    private var suppressStartErrors = false
     private var consumeTask: Task<Void, Never>?
     private var observers: [any NSObjectProtocol] = []
     private let eventContinuation: AsyncStream<Event>.Continuation
@@ -348,7 +346,7 @@ public actor VoiceAudioEngine {
             lastError = nil
         } catch {
             lastError = error.localizedDescription
-            eventContinuation.yield(.error(error.localizedDescription))
+            if !suppressStartErrors { eventContinuation.yield(.error(error.localizedDescription)) }
             throw error
         }
     }
@@ -390,6 +388,13 @@ public actor VoiceAudioEngine {
     /// Silent source on the mixer (before the start of the engine).
     private func attachKeepAlive() {
         guard keepAliveNode == nil else { return }
+        if silence == nil {
+            let frames = AVAudioFrameCount(MumbleAudioFormat.sampleRate / 10)   // 100 ms
+            if let buffer = AVAudioPCMBuffer(pcmFormat: playbackFormat, frameCapacity: frames) {
+                buffer.frameLength = frames   // zero-initialized
+                silence = buffer
+            }
+        }
         let node = AVAudioPlayerNode()
         engine.attach(node)
         engine.connect(node, to: engine.mainMixerNode, format: playbackFormat)
@@ -718,9 +723,14 @@ public actor VoiceAudioEngine {
         }
         guard allowAutomaticRebuild() else { return .stopped }
         if isCapturing { captureStopped?() }
-        if (try? rebuildEngine()) == nil || !engine.isRunning {
-            guard isCapturing, !canStartCapture else { return .stopped }
-            // Keep receiving without the microphone.
+        let canFallBack = isCapturing && !canStartCapture
+        suppressStartErrors = canFallBack
+        let rebuilt = (try? rebuildEngine()) != nil && engine.isRunning
+        suppressStartErrors = false
+        if !rebuilt {
+            guard canFallBack else { return .stopped }
+            // Keep receiving without the microphone; an error is reported
+            // only if playback does not start either.
             isCapturing = false
             captureDeferred = true
             guard (try? rebuildEngine()) != nil, engine.isRunning else { return .stopped }

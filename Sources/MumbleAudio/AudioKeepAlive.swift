@@ -68,3 +68,48 @@ public enum AudioLifecycle {
         return actions
     }
 }
+
+extension AudioLifecycle {
+    /// After the engine check on the way to the foreground: an interruption
+    /// that never reported its end (`.idle` while a session runs) is
+    /// resumed, because in the foreground the app is always allowed to.
+    /// Never from the periodic check, which would restart audio in the
+    /// middle of Siri or a call.
+    public static func shouldResume(after health: AudioEngineHealth, isForegroundTransition: Bool) -> Bool {
+        isForegroundTransition && health == .idle
+    }
+}
+
+/// Interval of the periodic engine check: short while all is well, growing
+/// after failed repairs, so that a lasting failure does not rebuild and log
+/// every few seconds.
+public struct AudioWatchdogSchedule: Sendable, Equatable {
+    public var baseInterval: Duration
+    public var maximumInterval: Duration
+    public private(set) var consecutiveFailures = 0
+
+    public init(baseInterval: Duration = .seconds(5), maximumInterval: Duration = .seconds(60)) {
+        self.baseInterval = baseInterval
+        self.maximumInterval = maximumInterval
+    }
+
+    /// Waiting time before the next check.
+    public var nextInterval: Duration {
+        var interval = baseInterval
+        for _ in 0..<min(consecutiveFailures, 16) {
+            interval = interval * 2
+            if interval >= maximumInterval { return maximumInterval }
+        }
+        return min(interval, maximumInterval)
+    }
+
+    /// Records the result of a check: `false` when the engine is still stopped.
+    public mutating func record(success: Bool) {
+        consecutiveFailures = success ? 0 : consecutiveFailures + 1
+    }
+
+    /// The check is skipped while audio is suspended by an interruption.
+    public static func shouldCheck(isAudioSuspended: Bool) -> Bool {
+        !isAudioSuspended
+    }
+}

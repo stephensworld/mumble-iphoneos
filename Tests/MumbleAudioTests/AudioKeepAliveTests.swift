@@ -61,3 +61,39 @@ struct AudioLifecycleTests {
                                        isWaitingToReconnect: true).isEmpty)
     }
 }
+
+@Suite("Resuming and watchdog")
+struct AudioWatchdogTests {
+    @Test func foregroundResumesEndlessInterruption() {
+        #expect(AudioLifecycle.shouldResume(after: .idle, isForegroundTransition: true))
+        #expect(!AudioLifecycle.shouldResume(after: .healthy, isForegroundTransition: true))
+        #expect(!AudioLifecycle.shouldResume(after: .restartKeepAlive, isForegroundTransition: true))
+    }
+
+    @Test func watchdogNeverResumesInterruption() {
+        // E.g. during Siri or a call.
+        #expect(!AudioLifecycle.shouldResume(after: .idle, isForegroundTransition: false))
+    }
+
+    @Test func watchdogSkipsSuspendedAudio() {
+        #expect(!AudioWatchdogSchedule.shouldCheck(isAudioSuspended: true))
+        #expect(AudioWatchdogSchedule.shouldCheck(isAudioSuspended: false))
+    }
+
+    @Test func watchdogBacksOffAfterFailures() {
+        var schedule = AudioWatchdogSchedule(baseInterval: .seconds(5), maximumInterval: .seconds(60))
+        #expect(schedule.nextInterval == .seconds(5))
+        schedule.record(success: false)
+        #expect(schedule.nextInterval == .seconds(10))
+        schedule.record(success: false)
+        #expect(schedule.nextInterval == .seconds(20))
+        schedule.record(success: false)
+        #expect(schedule.nextInterval == .seconds(40))
+        schedule.record(success: false)
+        #expect(schedule.nextInterval == .seconds(60))
+        for _ in 0..<100 { schedule.record(success: false) }
+        #expect(schedule.nextInterval == .seconds(60))
+        schedule.record(success: true)
+        #expect(schedule.nextInterval == .seconds(5))
+    }
+}
