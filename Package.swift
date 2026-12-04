@@ -19,12 +19,14 @@ let package = Package(
         .library(name: "MumbleCrypto", targets: ["MumbleCrypto"]),
         .library(name: "MumbleAudio", targets: ["MumbleAudio"]),
         .library(name: "MumbleClient", targets: ["MumbleClient"]),
+        .library(name: "MumbleCredentials", targets: ["MumbleCredentials"]),
     ],
     dependencies: [
         .package(url: "https://github.com/apple/swift-protobuf.git", from: "1.42.0"),
-        // Nur unter Linux gebraucht: AES-Blockfunktion für OCB2 und Hashes für
-        // Zertifikat-Fingerabdrücke. Auf Apple-Plattformen übernehmen
-        // CommonCrypto und CryptoKit.
+        // Unter Linux: AES-Blockfunktion für OCB2 und Hashes für
+        // Zertifikat-Fingerabdrücke (auf Apple-Plattformen CommonCrypto und
+        // CryptoKit). Überall: RSA, PBKDF2 und AES-CBC für Client-Zertifikate
+        // und PKCS#12 (`MumbleCredentials`).
         .package(url: "https://github.com/apple/swift-crypto.git", from: "5.0.0"),
     ],
     targets: [
@@ -91,11 +93,21 @@ let package = Package(
             dependencies: ["MumbleProto", "MumbleProtocol", "MumbleModel", "MumbleTransport",
                            "MumbleCrypto", "MumbleAudio"]
         ),
+        // Client-Zertifikate: Erzeugen (RSA 2048, selbstsigniert), PKCS#12
+        // lesen und schreiben, Ablage im Schlüsselbund (nur Apple).
+        .target(
+            name: "MumbleCredentials",
+            dependencies: [
+                "MumbleTransport",
+                .product(name: "Crypto", package: "swift-crypto"),
+                .product(name: "CryptoExtras", package: "swift-crypto"),
+            ]
+        ),
         // Sammelmodul für die App.
         .target(
             name: "MumbleKit",
             dependencies: ["MumbleProto", "MumbleProtocol", "MumbleModel", "MumbleTransport",
-                           "MumbleCrypto", "MumbleAudio", "MumbleClient"]
+                           "MumbleCrypto", "MumbleAudio", "MumbleClient", "MumbleCredentials"]
         ),
         .testTarget(
             name: "MumbleProtocolTests",
@@ -120,6 +132,10 @@ let package = Package(
         .testTarget(
             name: "MumbleClientTests",
             dependencies: ["MumbleClient", "MumbleTransport", "MumbleCrypto", "MumbleProtocol", "MumbleModel", "MumbleProto"]
+        ),
+        .testTarget(
+            name: "MumbleCredentialsTests",
+            dependencies: ["MumbleCredentials", "MumbleTransport"]
         ),
         .testTarget(
             name: "IntegrationTests",
