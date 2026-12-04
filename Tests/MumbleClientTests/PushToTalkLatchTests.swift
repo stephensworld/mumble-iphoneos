@@ -1,0 +1,98 @@
+// Copyright (C) 2026 Stephan Eichmeier, DL4STE
+// SPDX-License-Identifier: BSD-3-Clause
+
+import Testing
+@testable import MumbleClient
+
+@Suite("Sprechtaste aus mehreren Quellen")
+struct PushToTalkLatchTests {
+    private let t0 = ContinuousClock.now
+
+    @Test func screenButtonIsHeld() {
+        var latch = PushToTalkLatch()
+        #expect(latch.press(.screen, at: t0) == true)
+        #expect(latch.isActive)
+        #expect(latch.deadline == nil)
+        #expect(latch.press(.screen, at: t0) == false)
+        #expect(latch.release(.screen) == true)
+        #expect(!latch.isActive)
+        #expect(latch.release(.screen) == false)
+    }
+
+    @Test func headsetToggles() {
+        var latch = PushToTalkLatch(timeLimit: .seconds(60))
+        #expect(latch.toggle(.headset, at: t0) == true)
+        #expect(latch.isActive)
+        #expect(latch.deadline == t0 + .seconds(60))
+        #expect(latch.toggle(.headset, at: t0 + .seconds(5)) == true)
+        #expect(!latch.isActive)
+        #expect(latch.deadline == nil)
+    }
+
+    @Test func shortcutStopsHeadsetTransmission() {
+        var latch = PushToTalkLatch()
+        latch.toggle(.headset, at: t0)
+        // Zweiter Auslöser aus anderer Quelle beendet, statt zu verdoppeln.
+        #expect(latch.toggle(.shortcut, at: t0) == true)
+        #expect(!latch.isActive)
+    }
+
+    @Test func heldScreenSurvivesToggleOff() {
+        var latch = PushToTalkLatch()
+        latch.toggle(.headset, at: t0)
+        latch.press(.screen, at: t0)
+        #expect(latch.toggle(.headset, at: t0) == false)
+        #expect(latch.activeSources == [.screen])
+        #expect(latch.release(.screen) == true)
+    }
+
+    @Test func toggleWhileScreenHeldStartsLatch() {
+        var latch = PushToTalkLatch()
+        latch.press(.screen, at: t0)
+        #expect(latch.toggle(.headset, at: t0) == false)
+        #expect(latch.activeSources == [.screen, .headset])
+        // Loslassen am Bildschirm: Headset sendet weiter.
+        #expect(latch.release(.screen) == false)
+        #expect(latch.isActive)
+    }
+
+    @Test func timeLimitEndsLatchedSourcesOnly() {
+        var latch = PushToTalkLatch(timeLimit: .seconds(120))
+        latch.toggle(.shortcut, at: t0)
+        latch.press(.system, at: t0 + .seconds(10))
+        #expect(latch.expire(at: t0 + .seconds(119)) == false)
+        #expect(latch.expire(at: t0 + .seconds(120)) == true)
+        #expect(latch.activeSources == [.system])
+        #expect(latch.deadline == nil)
+        #expect(latch.expire(at: t0 + .seconds(500)) == false)
+    }
+
+    @Test func deadlineCountsFromFirstLatch() {
+        var latch = PushToTalkLatch(timeLimit: .seconds(30))
+        latch.press(.headset, at: t0)
+        latch.press(.shortcut, at: t0 + .seconds(20))
+        #expect(latch.deadline == t0 + .seconds(30))
+        latch.release(.headset)
+        #expect(latch.deadline == t0 + .seconds(30))
+        latch.release(.shortcut)
+        #expect(latch.deadline == nil)
+    }
+
+    @Test func noLimitNeverExpires() {
+        var latch = PushToTalkLatch(timeLimit: nil)
+        latch.toggle(.headset, at: t0)
+        #expect(latch.deadline == nil)
+        #expect(latch.expire(at: t0 + .seconds(100_000)) == false)
+        #expect(latch.isActive)
+    }
+
+    @Test func releaseAllEndsEverything() {
+        var latch = PushToTalkLatch()
+        #expect(latch.releaseAll() == false)
+        latch.press(.screen, at: t0)
+        latch.toggle(.headset, at: t0)
+        #expect(latch.releaseAll() == true)
+        #expect(!latch.isActive)
+        #expect(latch.deadline == nil)
+    }
+}
