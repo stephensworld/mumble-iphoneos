@@ -196,7 +196,13 @@ Desktop-Client.
 1. **30 Minuten gesperrt:** Verbinden, Bildschirm sperren, iPhone liegen
    lassen. Am Desktop alle paar Minuten sprechen: Ton kommt die ganze Zeit.
    Danach entsperren: weiterhin „Verbunden“, keine Lücke im Protokoll.
-   Akkuverbrauch in *Einstellungen > Batterie* notieren.
+   Akkuverbrauch in *Einstellungen > Batterie* notieren. Direkt nach
+   „Background“ steht im Protokoll „Audio (background): engine running,
+   keep-alive playing, …“. Steht dort „engine stopped“ oder „Audio engine
+   was stopped, restarted“, bitte mit Protokoll melden. iOS hält die App
+   im Hintergrund nur am Leben, solange die Audio-Engine läuft; die App
+   hält sie deshalb in Betrieb (mit einer stillen Quelle, auch wenn
+   niemand spricht und bei PTT ohne Senden) und prüft sie alle 5 s.
 2. **WLAN → Mobilfunk:** Verbunden im WLAN, Bildschirm gesperrt, dann das
    WLAN verlassen oder am Router abschalten (das WLAN-Symbol im
    Kontrollzentrum trennt nur, das genügt auch). Erwartung im Protokoll:

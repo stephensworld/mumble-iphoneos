@@ -328,6 +328,13 @@ final class AppModel {
         sessionTasks.append(Task {
             await start.value
             await self.startMicrophone(engine: output, microphone: microphone)
+            // Watchdog: keeps the engine running (and with it the app in the
+            // background) even if a change stops it while nobody speaks.
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: Self.audioWatchdogInterval) } catch { return }
+                guard self.output === output else { return }
+                self.checkAudio(reason: "watchdog")
+            }
         })
         hardwareButtons.update(enabled: AppSettings.headsetButtonPushToTalk, title: serverName ?? "Mumble",
                                subtitle: nil)
@@ -664,25 +671,63 @@ final class AppModel {
 
     // MARK: Foreground and background
 
-    /// The app comes to the foreground or goes to the background.
+    /// How often the audio engine is checked while a session runs. iOS
+    /// suspends the app in the background as soon as the engine stops, so
+    /// a stopped engine must not wait for the next voice frame.
+    static let audioWatchdogInterval: Duration = .seconds(5)
+
+    /// The app comes to the foreground or goes to the background. Going to
+    /// the background never stops audio or the connection: the engine has
+    /// to keep running so that iOS keeps the app alive.
     func scenePhaseChanged(isActive: Bool) {
         isInForeground = isActive
         updateBackgroundReconnectLimit()
         guard isSessionActive else { return }
         log.add(isActive ? "Foreground" : "Background")
-        guard isActive, let output else { return }
-        let started = audioStart
-        Task {
-            // If the engine is stopped (interruption without resumption),
-            // restart it now; in the foreground the app is always allowed to.
-            await started?.value
-            let running = await output.isRunning
-            if self.isAudioSuspended || !running {
-                self.resumeAudio()
+        var waiting = false
+        if case .waitingToRetry = supervisor.phase { waiting = true }
+        let actions = AudioLifecycle.actions(isActive: isActive, isSessionActive: isSessionActive,
+                                             isAudioSuspended: isAudioSuspended, isWaitingToReconnect: waiting)
+        for action in actions {
+            switch action {
+            case .ensureAudioRunning:
+                checkAudio(reason: isActive ? "foreground" : "background", reactivatingSession: !isActive)
+            case .resumeAudio:
+                // In the foreground the app is always allowed to restart audio.
+                let started = audioStart
+                Task {
+                    await started?.value
+                    self.resumeAudio()
+                }
+            case .reconnectNow:
+                // If an attempt is waiting, do not wait for the timer.
+                reconnectNow()
             }
         }
-        // If an attempt is waiting, do not wait for the timer.
-        reconnectNow()
+    }
+
+    /// Checks the audio engine, repairs it if needed and logs the state
+    /// when something was wrong (or always, when going to the background).
+    private func checkAudio(reason: String, reactivatingSession: Bool = false) {
+        guard let output else { return }
+        let started = audioStart
+        let canStartCapture = isInForeground
+        Task {
+            await started?.value
+            let check = await output.ensureRunning(reactivatingSession: reactivatingSession,
+                                                   canStartCapture: canStartCapture)
+            if case .ok = check, !reactivatingSession { return }
+            let state = await output.diagnostics()
+            switch check {
+            case .ok:
+                if reactivatingSession { self.log.add("Audio (\(reason)): \(state)") }
+            case .restarted:
+                self.isAudioSuspended = false
+                self.log.add("Audio engine was stopped, restarted (\(reason)): \(state)")
+            case .stopped:
+                self.log.add("Audio engine stopped, restart failed (\(reason)): \(state)")
+            }
+        }
     }
 
     // MARK: Network path

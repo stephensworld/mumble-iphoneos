@@ -199,7 +199,13 @@ again.
 1. **30 minutes locked:** Connect, lock the screen, leave the iPhone
    alone. Speak on the desktop every few minutes: audio comes through the
    whole time. Then unlock: still "Connected", no gap in the log. Note the
-   battery usage in *Settings > Battery*.
+   battery usage in *Settings > Battery*. Right after "Background" the log
+   shows "Audio (background): engine running, keep-alive playing, …". If
+   it says "engine stopped" or "Audio engine was stopped, restarted",
+   please report it with the log. iOS keeps the app alive in the
+   background only while the audio engine runs; the app therefore keeps it
+   running (with a silent source, also when nobody speaks and in PTT idle)
+   and checks it every 5 s.
 2. **Wi-Fi → cellular:** Connected via Wi-Fi, screen locked, then leave
    the Wi-Fi or turn it off at the router (the Wi-Fi symbol in Control
    Center only disconnects, that is enough too). Expected: "Network:
