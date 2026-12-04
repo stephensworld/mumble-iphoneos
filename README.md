@@ -4,18 +4,22 @@ Protokollkern für einen neuen Mumble-Client für iOS, geschrieben in Swift 6.
 Er ersetzt die Objective-C-Bibliothek MumbleKit der bisherigen App und
 spricht das aktuelle Protokoll von Mumble 1.5. Der Kern ist
 plattformunabhängig und wird unter Linux gebaut und getestet; die
-SwiftUI-Test-App liegt in `App/` (Anleitung: `TESTEN-MAC.md`).
+SwiftUI-App liegt in `App/` (Anleitung: `TESTEN-MAC.md`).
 
 Autor: Stephan Eichmeier, DL4STE
 
 ## Stand
 
-Meilenstein 3: Senden. Control-Kanal und Server-Zustand (M1),
-Sprachempfang über OCB2-verschlüsseltes UDP mit Rückfall auf den
-TCP-Tunnel, beide UDP-Paketformate, Opus und Jitterpuffer pro Sprecher
-(M2); dazu Aufnahme mit Voice Processing (Echounterdrückung, AGC),
-Opus-Kodierung mit 10 bis 60 ms pro Paket, Sprechtaste,
-Sprachaktivierung und Dauersenden sowie selbst stumm/taub.
+Meilenstein 4: aus der Test-App wird die App. Control-Kanal und
+Server-Zustand (M1), Sprachempfang über OCB2-verschlüsseltes UDP mit
+Rückfall auf den TCP-Tunnel, Opus und Jitterpuffer pro Sprecher (M2),
+Senden mit Voice Processing, Sprechtaste, Sprachaktivierung und
+Dauersenden (M3); dazu Client-Zertifikate (erzeugen wie der
+Desktop-Client, PKCS#12 importieren und exportieren, Ablage im
+Schlüsselbund), Serverliste mit SwiftData und UDP-Ping (Version,
+Benutzer, Bandbreite, Laufzeit), Passwörter und Zugriffstoken,
+gespeicherte Serverzertifikate verwalten, Einstellungen, Textnachrichten,
+Kanalbeschreibungen und Registrieren.
 
 ## Aufbau
 
@@ -23,13 +27,14 @@ Sprachaktivierung und Dauersenden sowie selbst stumm/taub.
 |---|---|
 | `MumbleProto` | aus `Proto/Mumble.proto` und `Proto/MumbleUDP.proto` erzeugter swift-protobuf-Code |
 | `MumbleProtocol` | TCP-Framing (6-Byte-Header, Teilpaket-Pufferung), `ControlMessage` für alle 27 Control-Typen, Versionskodierung `version_v1`/`version_v2` |
-| `MumbleModel` | `ServerState` (Kanalbaum, Benutzer, Rechte, Servereinstellungen) als Wertetyp, `actor ServerSession` mit Ereignis- und Schnappschuss-Strömen |
+| `MumbleModel` | `ServerState` (Kanalbaum, Benutzer, Rechte, Servereinstellungen) als Wertetyp, `actor ServerSession` mit Ereignis- und Schnappschuss-Strömen; `ChatMessage` und `TextMessageFormatter` (HTML ↔ Klartext); `ServerFavorite`, `ServerAddress`, `MumbleURL` für die Serverliste |
 | `MumbleProtocol` (UDP) | `UDPPacketCodec` für Audio und Ping im Protobuf-Format (ab 1.5) und im alten Format, Auswahl nach ausgehandelter Version |
 | `MumbleCrypto` | `CryptState`: OCB2-AES128 mit Nonce-/Resync-Logik und Statistik wie im Desktop-Client; AES über CommonCrypto (Apple) bzw. swift-crypto (Linux) |
 | `MumbleTransport` | Protokoll `ByteStreamTransport`, `ControlConnection` (Framing, Anmeldung, Ping), `InMemoryTransport` für Tests, `NetworkTransport` mit Network.framework (nur Apple-Plattformen); `DatagramTransport` mit `NetworkDatagramTransport` (UDP, nur Apple) und `InMemoryDatagramTransport` |
 | `COpus` | libopus 1.6.1 als C-Target (unveränderte Quellen, Gleitkomma, ohne SIMD/DNN) |
 | `MumbleAudio` | `OpusDecoder`/`OpusEncoder`, `JitterBuffer`, `VoiceReceiver` (Decoder pro Sprecher, 10-ms-Takt, PCM und Sprechstatus als `AsyncStream`), `VoiceActivityDetector`, `VoiceEncoder`/`VoiceTransmitter` (Frames, Pakete, Endmarke, Sendemodi), `VoiceAudioEngine` für Wiedergabe und Aufnahme mit AVAudioEngine (nur Apple) |
-| `MumbleClient` | `VoiceChannel` (CryptSetup, UDP-Ping, Wahl UDP/Tunnel, Resync) und `MumbleClient` als Fassade für die App |
+| `MumbleClient` | `VoiceChannel` (CryptSetup, UDP-Ping, Wahl UDP/Tunnel, Resync) und `MumbleClient` als Fassade für die App (auch Textnachrichten, Beschreibungen anfordern, Registrieren); `ServerPinger` für die Serverliste |
+| `MumbleCredentials` | DER-Kodierung, selbstsigniertes Client-Zertifikat (RSA 2048, SHA-256, CN = Benutzername), `CertificateInfo`, PKCS#12 lesen und schreiben (PBES2/AES, HMAC-SHA256); `IdentityKeychain` und `KeychainPasswordStore` für den Schlüsselbund (nur Apple) |
 | `MumbleKit` | Sammelmodul für die App |
 
 Mindestversionen: iOS 17, macOS 14. Swift 6 mit strikter Concurrency-Prüfung.
@@ -51,7 +56,11 @@ nur, wenn dieser und `openssl` installiert sind (`apt install
 mumble-server`); sonst werden sie übersprungen. Geprüft werden Anmeldung,
 Kanalbaum und Kanalwechsel sowie Sprache zwischen zwei Clients über UDP
 und, bei gesperrtem UDP, über den TCP-Tunnel, auch über den Sendepfad mit
-Sprechtaste (Sinuston, geprüft auf Pegel und Frequenz) und selbst taub. Den Mitschnitt einer Anmeldung für die
+Sprechtaste (Sinuston, geprüft auf Pegel und Frequenz) und selbst taub;
+dazu Textnachrichten (Kanal und privat), der UDP-Ping der Serverliste und
+ein erzeugtes Client-Zertifikat, das nach dem Registrieren beim nächsten
+Verbinden wiedererkannt wird. Zertifikat und PKCS#12 werden außerdem mit
+`openssl` gegengeprüft. Den Mitschnitt einer Anmeldung für die
 Modelltests erneuern:
 
 ```sh
@@ -62,7 +71,7 @@ MUMBLE_RECORD_LOGIN=/tmp/login.bin swift test --filter IntegrationTests
 in Xcode öffnen. Dort wird auch `NetworkTransport` übersetzt; der
 Linux-Integrationstest ist auf macOS abgeschaltet.
 
-**Test-App:** siehe `TESTEN-MAC.md` (XcodeGen, `App/project.yml`).
+**App:** siehe `TESTEN-MAC.md` (XcodeGen, `App/project.yml`).
 
 In Debug-Builds meldet libopus, dass ohne Optimierung übersetzt wird;
 das ist für den Test unkritisch, Release-Builds sind optimiert.
@@ -89,5 +98,5 @@ aufgeführt:
 - libopus (Xiph.Org und weitere, BSD 3-Clause), unverändert in
   `Sources/COpus/opus` mit Lizenz in `Sources/COpus/opus/COPYING`.
 
-OCB selbst ist gemeinfrei. Abhängigkeiten: swift-protobuf (Apache 2.0),
-unter Linux zusätzlich swift-crypto (Apache 2.0).
+OCB selbst ist gemeinfrei. Abhängigkeiten: swift-protobuf und
+swift-crypto (beide Apache 2.0, swift-crypto mit BoringSSL für RSA).
