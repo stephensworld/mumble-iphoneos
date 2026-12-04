@@ -17,6 +17,8 @@ public enum PKCS12Error: Error, Sendable, Equatable {
     case keyDoesNotMatchCertificate
     /// Nur RSA-Schlüssel werden unterstützt.
     case unsupportedKeyType
+    /// Iterationszahl außerhalb von `PKCS12.supportedIterations`.
+    case unsupportedIterationCount(Int)
     case malformed
 }
 
@@ -29,6 +31,10 @@ public enum PKCS12Error: Error, Sendable, Equatable {
 /// (3DES, RC2) nicht; die übernimmt auf Apple-Geräten das System.
 public enum PKCS12 {
     public static let defaultIterations = 2048
+    /// Beim Lesen erlaubte Iterationszahlen für PBKDF2 und den MAC. Mehr
+    /// wäre nur ein Mittel, das Gerät minutenlang zu beschäftigen (oder bei
+    /// ≥ 2³² in swift-crypto abstürzen zu lassen).
+    public static let supportedIterations = 1...1_000_000
 
     // MARK: Schreiben
 
@@ -36,6 +42,7 @@ public enum PKCS12 {
     public static func export(_ material: ClientIdentityMaterial, password: String,
                               friendlyName: String? = nil,
                               iterations: Int = PKCS12.defaultIterations) throws -> Data {
+        guard supportedIterations.contains(iterations) else { throw PKCS12Error.unsupportedIterationCount(iterations) }
         let localKeyID = Array(Insecure.SHA1.hash(data: material.certificate))
         var attributes = [DER.sequence([DER.oid(.localKeyID), DER.set([DER.octetString(localKeyID)])])]
         if let friendlyName {
@@ -214,6 +221,7 @@ public enum PKCS12 {
     }
 
     /// OCTET STRING, auch in der zerstückelten (konstruierten) BER-Form.
+    /// Die Rekursion endet spätestens bei `DER.maximumDepth`.
     private static func octetStringContent(_ node: DER.Node) throws -> [UInt8] {
         if node.tag == DER.Tag.octetString | 0x20 {
             return try node.children().flatMap { try octetStringContent($0) }
@@ -241,6 +249,7 @@ public enum PKCS12 {
         let expected = try digestInfo[1].octetString()
         let salt = try fields[1].octetString()
         let iterations = fields.count >= 3 ? try fields[2].intValue() : 1
+        guard supportedIterations.contains(iterations) else { throw PKCS12Error.unsupportedIterationCount(iterations) }
 
         func check<H: HashFunction>(_ hash: H.Type) -> Bool {
             // Leeres Passwort: manche Programme kodieren es ohne Endnullen.
@@ -302,7 +311,8 @@ public enum PKCS12 {
         default: throw PKCS12Error.unsupportedAlgorithm(schemeOID.description)
         }
         let iv = try scheme[1].octetString()
-        guard iv.count == 16, iterations > 0 else { throw PKCS12Error.malformed }
+        guard iv.count == 16 else { throw PKCS12Error.malformed }
+        guard supportedIterations.contains(iterations) else { throw PKCS12Error.unsupportedIterationCount(iterations) }
 
         let key = try KDF.Insecure.PBKDF2.deriveKey(from: Array(password.utf8), salt: salt, using: prf,
                                                     outputByteCount: keyLength, unsafeUncheckedRounds: iterations)

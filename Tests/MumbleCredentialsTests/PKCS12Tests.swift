@@ -88,4 +88,83 @@ struct PKCS12Tests {
         #expect(plainResult.status == 0, "\(plainResult.output)")
         #expect(try PKCS12.parse(try #require(plainOut), password: "x") == Self.material)
     }
+
+    // MARK: Präparierte Dateien (Fuzz-Fälle aus der Abnahme)
+
+    /// Minimale PFX mit einem verschlüsselten Schlüssel-Bag, wahlweise mit MAC.
+    static func craftedPFX(iterations: Int, withMAC: Bool = false, macIterations: Int = 1) -> Data {
+        let algorithm = DER.sequence([
+            DER.oid(.pbes2),
+            DER.sequence([
+                DER.sequence([DER.oid(.pbkdf2), DER.sequence([DER.octetString([UInt8](repeating: 1, count: 8)),
+                                                              DER.integer(iterations)])]),
+                DER.sequence([DER.oid(.aes256CBC), DER.octetString([UInt8](repeating: 2, count: 16))]),
+            ]),
+        ])
+        let bag = DER.sequence([DER.oid(.pkcs8ShroudedKeyBag),
+                                DER.explicit(0, DER.sequence([algorithm, DER.octetString([UInt8](repeating: 3, count: 16))]))])
+        let contentInfo = DER.sequence([DER.oid(.pkcs7Data), DER.explicit(0, DER.octetString(DER.sequence([bag])))])
+        let authenticatedSafe = DER.sequence([contentInfo])
+        var top = [DER.integer(3), DER.sequence([DER.oid(.pkcs7Data), DER.explicit(0, DER.octetString(authenticatedSafe))])]
+        if withMAC {
+            top.append(DER.sequence([
+                DER.sequence([DER.sequence([DER.oid(.sha256), DER.nullValue()]), DER.octetString([UInt8](repeating: 0, count: 32))]),
+                DER.octetString([1, 2, 3, 4, 5, 6, 7, 8]),
+                DER.integer(macIterations),
+            ]))
+        }
+        return Data(DER.sequence(top))
+    }
+
+    @Test func hugePBKDF2IterationsAreRejected() {
+        // ≥ 2³² ließ swift-crypto abstürzen.
+        for iterations in [0, PKCS12.supportedIterations.upperBound + 1, 1 << 32, Int.max] {
+            #expect(throws: PKCS12Error.unsupportedIterationCount(iterations)) {
+                try PKCS12.parse(Self.craftedPFX(iterations: iterations), password: "")
+            }
+        }
+    }
+
+    @Test func hugeMACIterationsAreRejectedQuickly() {
+        let start = ContinuousClock.now
+        #expect(throws: PKCS12Error.unsupportedIterationCount(30_000_000)) {
+            try PKCS12.parse(Self.craftedPFX(iterations: 1, withMAC: true, macIterations: 30_000_000), password: "x")
+        }
+        #expect(throws: PKCS12Error.unsupportedIterationCount(0)) {
+            try PKCS12.parse(Self.craftedPFX(iterations: 1, withMAC: true, macIterations: 0), password: "x")
+        }
+        #expect(ContinuousClock.now - start < .seconds(1))
+    }
+
+    @Test func exportRejectsUnsupportedIterations() {
+        #expect(throws: PKCS12Error.unsupportedIterationCount(0)) {
+            try PKCS12.export(Self.material, password: "x", iterations: 0)
+        }
+    }
+
+    @Test func deeplyNestedOctetStringIsMalformed() {
+        // Konstruierter OCTET STRING mit 200 000 Ebenen: früher Stapelüberlauf.
+        for depth in [33, 1_000, 200_000] {
+            let inner = DERTests.nested(tag: DER.Tag.octetString | 0x20, depth: depth, around: [0x04, 0x00])
+            let pfx = DER.sequence([DER.integer(3), DER.sequence([DER.oid(.pkcs7Data), DER.explicit(0, inner)])])
+            let start = ContinuousClock.now
+            #expect(throws: PKCS12Error.malformed) { try PKCS12.parse(Data(pfx), password: "x") }
+            #expect(ContinuousClock.now - start < .seconds(5))
+        }
+    }
+
+    @Test func mutatedFilesNeverCrash() throws {
+        let valid = [UInt8](try PKCS12.export(Self.material, password: "pw", iterations: 1))
+        var rng = SystemRandomNumberGenerator()
+        for i in 0..<2_000 {
+            var bytes = valid
+            switch i % 3 {
+            case 0: bytes[Int.random(in: 0..<bytes.count, using: &rng)] ^= 1 << UInt8.random(in: 0..<8, using: &rng)
+            case 1: bytes = Array(bytes.prefix(Int.random(in: 0..<bytes.count, using: &rng)))
+            default:
+                for _ in 0..<4 { bytes[Int.random(in: 0..<min(200, bytes.count), using: &rng)] = .random(in: 0...255, using: &rng) }
+            }
+            _ = try? PKCS12.parse(Data(bytes), password: "pw")
+        }
+    }
 }
