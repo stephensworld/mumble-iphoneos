@@ -1,13 +1,13 @@
-# Xcode-Projekt der App, erzeugt mit XcodeGen:
+# Xcode project of the app, generated with XcodeGen:
 #   cd App && xcodegen generate && open Mumble.xcodeproj
 #
-# Bundle-ID und Team hier anpassen (oder nach dem Erzeugen in Xcode unter
-# Signing & Capabilities). DEVELOPMENT_TEAM bleibt leer; in Xcode das
-# eigene Team wählen, sonst lässt sich die App nicht auf das iPhone laden.
+# Adjust bundle ID and team here (or after generating, in Xcode under
+# Signing & Capabilities). DEVELOPMENT_TEAM stays empty; choose your own
+# team in Xcode, otherwise the app cannot be installed on the iPhone.
 name: Mumble
 
-# Systemsprechtaste (Push-to-Talk-Framework) nur auf Wunsch, weil sie das
-# Entitlement com.apple.developer.push-to-talk verlangt:
+# System push-to-talk button (Push to Talk framework) only on request,
+# because it requires the entitlement com.apple.developer.push-to-talk:
 #   MUMBLE_PUSH_TO_TALK=YES xcodegen generate
 # Details in pushtotalk.yml.
 include:
@@ -16,7 +16,11 @@ include:
 
 options:
   bundleIdPrefix: de.dl4ste
-  developmentLanguage: de
+  # Source language English, German translation in the String Catalogs
+  # (Localizable, AppShortcuts, InfoPlist). XcodeGen derives the project's
+  # known regions from the development language and the localized
+  # resources; CFBundleLocalizations below lists en and de explicitly.
+  developmentLanguage: en
   deploymentTarget:
     iOS: "17.0"
   createIntermediateGroups: true
@@ -26,13 +30,13 @@ settings:
     SWIFT_VERSION: "6.0"
     CODE_SIGN_STYLE: Automatic
     DEVELOPMENT_TEAM: ""
-    # Version für Benutzer; Build-Nummer für jeden Upload nach App Store
-    # Connect um eins erhöhen (siehe TESTFLIGHT.md).
+    # Version for users; increase the build number by one for every
+    # upload to App Store Connect (see TESTFLIGHT.md).
     MARKETING_VERSION: "0.5.0"
     CURRENT_PROJECT_VERSION: "1"
   configs:
-    # Archiv für TestFlight: optimiert. Die Pakete (auch libopus) übersetzt
-    # Xcode in derselben Konfiguration, für C mit -Os.
+    # Archive for TestFlight: optimized. Xcode compiles the packages (libopus
+    # too) in the same configuration, with -Os for C.
     Release:
       SWIFT_OPTIMIZATION_LEVEL: -O
       SWIFT_COMPILATION_MODE: wholemodule
@@ -58,6 +62,10 @@ targets:
       path: Mumble/Info.plist
       properties:
         CFBundleDisplayName: Mumble
+        CFBundleDevelopmentRegion: en
+        CFBundleLocalizations:
+          - en
+          - de
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UILaunchScreen: {}
@@ -72,22 +80,23 @@ targets:
           - UIInterfaceOrientationPortraitUpsideDown
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
-        # Sprache weiter hören, wenn die App im Hintergrund ist.
+        # Keep hearing voice while the app is in the background.
         UIBackgroundModes:
           - audio
-        # Abgefragt beim ersten Verbinden; ohne Erlaubnis nur Empfang.
-        NSMicrophoneUsageDescription: Die App überträgt deine Stimme in den Mumble-Kanal, wenn du sendest (Sprechtaste, Sprachaktivierung oder Dauersenden).
-        NSLocalNetworkUsageDescription: Die App verbindet sich mit Mumble-Servern, auch im lokalen Netz.
-        # mumble://-Links öffnen die App.
+        # Asked on the first connection; without permission receive only.
+        # German translations in Mumble/InfoPlist.xcstrings.
+        NSMicrophoneUsageDescription: The app transmits your voice to the Mumble channel when you transmit (push to talk, voice activation or continuous transmission).
+        NSLocalNetworkUsageDescription: The app connects to Mumble servers, including on the local network.
+        # mumble:// links open the app.
         CFBundleURLTypes:
           - CFBundleURLName: de.dl4ste.mumble.link
             CFBundleURLSchemes:
               - mumble
-        # Export-Compliance: nur Standardverfahren (TLS über das System,
-        # AES-OCB2 für Sprache wie vom Mumble-Protokoll vorgegeben, RSA,
-        # SHA-256, PBKDF2 und AES für Client-Zertifikate), nur zum Schutz der
-        # eigenen Verbindung; Quellcode öffentlich (BSD). Begründung und
-        # Hinweis zu Frankreich in TESTFLIGHT.md.
+        # Export compliance: only standard algorithms (TLS via the system,
+        # AES-OCB2 for voice as required by the Mumble protocol, RSA,
+        # SHA-256, PBKDF2 and AES for client certificates), only to protect
+        # the app's own connection; source code public (BSD). Reasoning and
+        # note on France in TESTFLIGHT.md.
         ITSAppUsesNonExemptEncryption: false
     settings:
       base:
