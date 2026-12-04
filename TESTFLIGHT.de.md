@@ -1,5 +1,7 @@
 # TestFlight: Build hochladen und verteilen
 
+Englische Fassung: [TESTFLIGHT.md](TESTFLIGHT.md)
+
 Kurzanleitung für den ersten Upload der App nach App Store Connect und
 die Verteilung über TestFlight. Vorher sollte die App nach
 `TESTEN-MAC.md` auf dem eigenen iPhone laufen.
