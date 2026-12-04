@@ -1,6 +1,7 @@
 # Wird mit XcodeGen aus project.yml erzeugt.
 Mumble.xcodeproj/
 Mumble/Info.plist
+Mumble/Mumble.entitlements
 # Ältere Stände (Test-App)
 MumbleTest.xcodeproj/
 MumbleTest/Info.plist

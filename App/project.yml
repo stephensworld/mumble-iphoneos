@@ -6,6 +6,14 @@
 # eigene Team wählen, sonst lässt sich die App nicht auf das iPhone laden.
 name: Mumble
 
+# Systemsprechtaste (Push-to-Talk-Framework) nur auf Wunsch, weil sie das
+# Entitlement com.apple.developer.push-to-talk verlangt:
+#   MUMBLE_PUSH_TO_TALK=YES xcodegen generate
+# Details in pushtotalk.yml.
+include:
+  - path: pushtotalk.yml
+    enable: ${MUMBLE_PUSH_TO_TALK}
+
 options:
   bundleIdPrefix: de.dl4ste
   deploymentTarget:

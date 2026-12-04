@@ -1,0 +1,25 @@
+# Systemsprechtaste (Apples Push-to-Talk-Framework) einschalten:
+#
+#   cd App && MUMBLE_PUSH_TO_TALK=YES xcodegen generate
+#
+# Ohne die Variable bleibt sie aus (Vorgabe), und die App braucht kein
+# besonderes Entitlement. Eingeschaltet verlangt sie
+# com.apple.developer.push-to-talk: Im Apple-Developer-Portal unter
+# Certificates, Identifiers & Profiles > Identifiers > App-ID die
+# Capability „Push to Talk“ aktivieren (nur mit bezahlter Mitgliedschaft im
+# Apple Developer Program; ein kostenloses persönliches Team kann die App
+# damit nicht signieren). Siehe TESTFLIGHT.md.
+targets:
+  Mumble:
+    entitlements:
+      path: Mumble/Mumble.entitlements
+      properties:
+        com.apple.developer.push-to-talk: true
+    info:
+      properties:
+        # Wird mit „audio“ aus project.yml zusammengeführt.
+        UIBackgroundModes:
+          - push-to-talk
+    settings:
+      base:
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) MUMBLE_PUSH_TO_TALK
