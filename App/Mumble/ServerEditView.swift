@@ -5,7 +5,7 @@ import MumbleKit
 import SwiftData
 import SwiftUI
 
-/// Anlegen oder Bearbeiten eines Servers der Liste.
+/// Adding or editing a server of the list.
 struct ServerEditView: View {
     let target: ServerEditTarget
 
@@ -43,7 +43,7 @@ struct ServerEditView: View {
         return false
     }
 
-    /// Eingaben als Eintrag.
+    /// The input as an entry.
     private var edited: ServerFavorite {
         var favorite = draft
         favorite.port = UInt16(portText.trimmingCharacters(in: .whitespaces)) ?? 0
@@ -55,53 +55,53 @@ struct ServerEditView: View {
         NavigationStack {
             Form {
                 Section {
-                    TextField("Name (optional)", text: $draft.name)
-                    TextField("Adresse", text: $draft.host, prompt: Text("mumble.example.org"))
+                    TextField("Name (Optional)", text: $draft.name)
+                    TextField("Address", text: $draft.host, prompt: Text(verbatim: "mumble.example.org"))
                         .textContentType(.URL)
                         .keyboardType(.URL)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
-                    TextField("Port", text: $portText, prompt: Text("64738"))
+                    TextField("Port", text: $portText, prompt: Text(verbatim: "64738"))
                         .keyboardType(.numberPad)
                 } header: {
                     Text("Server")
                 }
 
                 Section {
-                    TextField("Benutzername", text: $draft.username)
+                    TextField("User Name", text: $draft.username)
                         .textContentType(.username)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
-                    SecureField("Passwort (optional)", text: $password)
+                    SecureField("Password (Optional)", text: $password)
                         .textContentType(.password)
                 } header: {
-                    Text("Anmeldung")
+                    Text("Login")
                 } footer: {
-                    Text("Das Passwort wird im Schlüsselbund gespeichert. Registrierte Benutzer melden sich über ihr Zertifikat an und brauchen meist keins.")
+                    Text("The password is stored in the keychain. Registered users log in with their certificate and usually do not need one.")
                 }
 
                 Section {
-                    Picker("Zertifikat", selection: $draft.certificateHash) {
+                    Picker("Certificate", selection: $draft.certificateHash) {
                         Text(defaultCertificateLabel).tag(String?.none)
                         ForEach(identities) { identity in
                             Text(identity.info.displayName).tag(Optional(identity.id))
                         }
                     }
                 } header: {
-                    Text("Client-Zertifikat")
+                    Text("Client Certificate")
                 } footer: {
-                    Text("Mit einem Zertifikat erkennt der Server dich als registrierten Benutzer wieder. Zertifikate verwaltest du in den Einstellungen.")
+                    Text("With a certificate, the server recognizes you as a registered user. You manage certificates in the settings.")
                 }
 
                 Section {
-                    TextField("Ein Token pro Zeile", text: $tokensText, axis: .vertical)
+                    TextField("One Token per Line", text: $tokensText, axis: .vertical)
                         .lineLimit(1...5)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                 } header: {
-                    Text("Zugriffstoken")
+                    Text("Access Tokens")
                 } footer: {
-                    Text("Für Kanäle, die mit einem Token geschützt sind.")
+                    Text("For channels protected with a token.")
                 }
 
                 if let error = visibleError {
@@ -111,14 +111,14 @@ struct ServerEditView: View {
                     }
                 }
             }
-            .navigationTitle(isNew ? "Neuer Server" : "Server bearbeiten")
+            .navigationTitle(isNew ? Text("New Server") : Text("Edit Server"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Abbrechen") { dismiss() }
+                    Button("Cancel") { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Sichern") { save() }
+                    Button("Save") { save() }
                         .disabled(!edited.isValid)
                 }
             }
@@ -126,9 +126,9 @@ struct ServerEditView: View {
                 do {
                     identities = try IdentityKeychain.all()
                 } catch {
-                    model.log.add("Zertifikate nicht lesbar: \(error)")
+                    model.log.add("Cannot read certificates: \(error)")
                 }
-                // Gelöschtes Zertifikat: auf Standard zurückfallen.
+                // Deleted certificate: fall back to the default.
                 if let hash = draft.certificateHash, !identities.contains(where: { $0.id == hash }) {
                     draft.certificateHash = nil
                 }
@@ -136,16 +136,18 @@ struct ServerEditView: View {
         }
     }
 
-    /// Fehler erst zeigen, wenn schon etwas eingegeben ist.
+    /// Only show errors once something has been entered.
     private var visibleError: String? {
         if draft.host.isEmpty && draft.username.isEmpty { return saveError }
         return edited.validationError ?? saveError
     }
 
     private var defaultCertificateLabel: String {
-        guard let hash = AppSettings.defaultCertificateHash else { return "Ohne Zertifikat" }
-        let name = identities.first { $0.id == hash }?.info.displayName
-        return "Standard" + (name.map { " (\($0))" } ?? "")
+        guard let hash = AppSettings.defaultCertificateHash else { return String(localized: "No Certificate") }
+        guard let name = identities.first(where: { $0.id == hash })?.info.displayName else {
+            return String(localized: "Default")
+        }
+        return String(localized: "Default (\(name))")
     }
 
     private func save() {
@@ -165,7 +167,7 @@ struct ServerEditView: View {
             try context.save()
             dismiss()
         } catch {
-            saveError = "Speichern fehlgeschlagen: \(error.localizedDescription)"
+            saveError = String(localized: "Saving failed: \(error.localizedDescription)")
         }
     }
 }

@@ -4,8 +4,8 @@
 import Foundation
 import MumbleKit
 
-/// Schlüssel und Vorgaben der Einstellungen. Die Ansichten binden sie mit
-/// `@AppStorage`; das Modell liest sie beim Verbinden und nach Änderungen.
+/// Keys and defaults of the settings. The views bind them with
+/// `@AppStorage`; the model reads them when connecting and after changes.
 enum AppSettings {
     enum Key {
         static let transmitMode = "transmitMode"
@@ -41,7 +41,7 @@ enum AppSettings {
 
     static let bitrates = [16, 24, 32, 40, 48, 64, 96]
     static let packetLengths = [10, 20, 40, 60]
-    /// Höchstdauer für Senden per Headset-Taste oder Kurzbefehl (0: aus).
+    /// Maximum duration for transmitting via headset button or shortcut (0: off).
     static let transmitTimeLimits = [0, 30, 60, 120, 300, 600]
 
     private static var defaults: UserDefaults { .standard }
@@ -80,18 +80,18 @@ enum AppSettings {
         value(Key.notificationSounds, Default.notificationSounds)
     }
 
-    /// SHA-1 des Standardzertifikats; `nil` ohne Auswahl.
+    /// SHA-1 of the default certificate; `nil` without a selection.
     static var defaultCertificateHash: String? {
         let hash = value(Key.defaultCertificate, Default.defaultCertificate)
         return hash.isEmpty ? nil : hash
     }
 
-    /// Headset- bzw. Fernbedienungstaste schaltet Senden um.
+    /// The headset or remote button toggles transmitting.
     static var headsetButtonPushToTalk: Bool {
         value(Key.headsetButtonPushToTalk, Default.headsetButtonPushToTalk)
     }
 
-    /// Höchstdauer für umschaltende Sprechtasten; `nil` ohne Grenze.
+    /// Maximum duration for toggling push-to-talk sources; `nil` without a limit.
     static var transmitTimeLimit: Duration? {
         let seconds = value(Key.transmitTimeLimitSeconds, Default.transmitTimeLimitSeconds)
         return seconds > 0 ? .seconds(seconds) : nil

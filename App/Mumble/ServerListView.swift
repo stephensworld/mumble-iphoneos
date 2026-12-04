@@ -5,7 +5,7 @@ import MumbleKit
 import SwiftData
 import SwiftUI
 
-/// Gespeicherte Server mit Erreichbarkeit; Tippen verbindet.
+/// Stored servers with reachability; tapping connects.
 struct ServerListView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.modelContext) private var context
@@ -29,7 +29,7 @@ struct ServerListView: View {
                         .foregroundStyle(.red)
                         .font(.subheadline)
                 } header: {
-                    Text("Letzte Trennung")
+                    Text("Last Disconnect")
                 }
             }
             Section {
@@ -42,35 +42,35 @@ struct ServerListView: View {
                     .foregroundStyle(.primary)
                     .swipeActions(edge: .trailing) {
                         Button(role: .destructive) { deleteCandidate = favorite } label: {
-                            Label("Löschen", systemImage: "trash")
+                            Label("Delete", systemImage: "trash")
                         }
                         Button { editing = .existing(favorite) } label: {
-                            Label("Bearbeiten", systemImage: "pencil")
+                            Label("Edit", systemImage: "pencil")
                         }
                         .tint(.orange)
                     }
                     .contextMenu {
-                        Button { connect(favorite) } label: { Label("Verbinden", systemImage: "play.fill") }
-                        Button { editing = .existing(favorite) } label: { Label("Bearbeiten", systemImage: "pencil") }
+                        Button { connect(favorite) } label: { Label("Connect", systemImage: "play.fill") }
+                        Button { editing = .existing(favorite) } label: { Label("Edit", systemImage: "pencil") }
                         Button(role: .destructive) { deleteCandidate = favorite } label: {
-                            Label("Löschen", systemImage: "trash")
+                            Label("Delete", systemImage: "trash")
                         }
                     }
                 }
             } footer: {
                 if !favorites.isEmpty {
-                    Text("Tippen verbindet. Zum Bearbeiten nach links wischen oder lange drücken.")
+                    Text("Tap to connect. Swipe left or touch and hold to edit.")
                 }
             }
         }
         .overlay {
             if favorites.isEmpty {
                 ContentUnavailableView {
-                    Label("Keine Server", systemImage: "server.rack")
+                    Label("No Servers", systemImage: "server.rack")
                 } description: {
-                    Text("Lege einen Server mit Adresse und Benutzernamen an.")
+                    Text("Add a server with its address and your user name.")
                 } actions: {
-                    Button("Server hinzufügen") { editing = .new(ServerFavorite()) }
+                    Button("Add Server") { editing = .new(ServerFavorite()) }
                         .buttonStyle(.borderedProminent)
                 }
             }
@@ -80,11 +80,11 @@ struct ServerListView: View {
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
                 Button { showSettings = true } label: { Image(systemName: "gearshape") }
-                    .accessibilityLabel("Einstellungen")
+                    .accessibilityLabel("Settings")
             }
             ToolbarItem(placement: .topBarTrailing) {
                 Button { editing = .new(ServerFavorite()) } label: { Image(systemName: "plus") }
-                    .accessibilityLabel("Server hinzufügen")
+                    .accessibilityLabel("Add Server")
             }
         }
         .sheet(item: $editing) { target in
@@ -94,15 +94,15 @@ struct ServerListView: View {
             SettingsView()
         }
         .confirmationDialog(
-            "Server löschen?",
+            "Delete Server?",
             isPresented: Binding(get: { deleteCandidate != nil }, set: { if !$0 { deleteCandidate = nil } }),
             titleVisibility: .visible,
             presenting: deleteCandidate
         ) { favorite in
-            Button("„\(favorite.displayName)“ löschen", role: .destructive) { delete(favorite) }
+            Button("Delete “\(favorite.displayName)”", role: .destructive) { delete(favorite) }
         }
         .task(id: favorites.map(\.address)) {
-            // Erreichbarkeit alle 15 Sekunden, solange die Liste sichtbar ist.
+            // Reachability every 15 seconds while the list is visible.
             let addresses = favorites.map(\.address)
             while !Task.isCancelled {
                 await pings.refresh(addresses)
@@ -110,8 +110,8 @@ struct ServerListView: View {
             }
         }
         .onAppear(perform: migrateTestAppEntry)
-        // initial: Beim Kaltstart über einen Link ist er schon gesetzt,
-        // bevor die Liste erscheint.
+        // initial: on a cold start via a link, it is already set
+        // before the list appears.
         .onChange(of: model.incomingLink, initial: true) {
             if let link = model.incomingLink {
                 editing = .new(ServerFavorite(url: link))
@@ -131,7 +131,7 @@ struct ServerListView: View {
         deleteCandidate = nil
     }
 
-    /// Übernimmt die Eingaben der früheren Test-App einmalig als Eintrag.
+    /// Takes over the input of the former test app once as an entry.
     private func migrateTestAppEntry() {
         let defaults = UserDefaults.standard
         guard !defaults.bool(forKey: "migratedTestAppEntry") else { return }
@@ -144,20 +144,20 @@ struct ServerListView: View {
     }
 }
 
-/// Neuer Eintrag (mit Vorgaben) oder vorhandener Eintrag zum Bearbeiten.
+/// New entry (with presets) or existing entry for editing.
 enum ServerEditTarget: Identifiable {
     case new(ServerFavorite)
     case existing(FavoriteServer)
 
     var id: String {
         switch self {
-        case .new: "neu"
+        case .new: "new"
         case .existing(let favorite): favorite.id.uuidString
         }
     }
 }
 
-/// Zeile mit Name, Adresse, Benutzer und Ping-Ergebnis.
+/// Row with name, address, user and ping result.
 private struct ServerRow: View {
     let favorite: FavoriteServer
     let ping: ServerPingModel.Result?
@@ -167,12 +167,13 @@ private struct ServerRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(favorite.displayName)
                     .font(.headline)
-                Text("\(favorite.username) @ \(favorite.address.description)")
+                Text(verbatim: "\(favorite.username) @ \(favorite.address.description)")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                 if case .reachable(let info) = ping {
-                    Text("Mumble \(info.version.description) · \(info.userCount)/\(info.maxUserCount) Benutzer · "
-                         + "\(info.maxBandwidthPerUser / 1_000) kbit/s")
+                    let users = Int(info.userCount), maxUsers = Int(info.maxUserCount)
+                    let kbps = Int(info.maxBandwidthPerUser / 1_000)
+                    Text("Mumble \(info.version.description) · \(users)/\(maxUsers) users · \(kbps) kbit/s")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -182,7 +183,7 @@ private struct ServerRow: View {
         }
         .padding(.vertical, 2)
         .accessibilityElement(children: .combine)
-        .accessibilityHint("Tippen, um zu verbinden")
+        .accessibilityHint("Tap to connect")
     }
 }
 
@@ -193,7 +194,7 @@ private struct PingBadge: View {
         switch ping {
         case .reachable(let info):
             let ms = info.latencyMilliseconds
-            Text(String(format: "%.0f ms", ms))
+            Text(verbatim: String(format: "%.0f ms", ms))
                 .font(.caption.monospacedDigit().weight(.semibold))
                 .padding(.horizontal, 8)
                 .padding(.vertical, 3)
@@ -202,7 +203,7 @@ private struct PingBadge: View {
         case .unreachable:
             Image(systemName: "wifi.exclamationmark")
                 .foregroundStyle(.secondary)
-                .accessibilityLabel("nicht erreichbar")
+                .accessibilityLabel("Not reachable")
         case nil:
             ProgressView()
         }
@@ -217,7 +218,7 @@ private struct PingBadge: View {
     }
 }
 
-/// Ping-Ergebnisse pro Adresse.
+/// Ping results per address.
 @MainActor
 @Observable
 final class ServerPingModel {
@@ -228,7 +229,7 @@ final class ServerPingModel {
 
     private(set) var results: [ServerAddress: Result] = [:]
 
-    /// Pingt alle Adressen gleichzeitig; Ergebnisse erscheinen einzeln.
+    /// Pings all addresses at the same time; results appear one by one.
     func refresh(_ addresses: [ServerAddress]) async {
         await withTaskGroup(of: (ServerAddress, ServerPingInfo?).self) { group in
             for address in Set(addresses) {

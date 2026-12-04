@@ -3,12 +3,12 @@
 
 import AppIntents
 
-/// Kurzbefehl „Sprechen“: schaltet Senden ein oder aus, ohne die App zu
-/// öffnen. Nutzbar über Siri, die Kurzbefehle-App, die Aktionstaste und
-/// als Kurzbefehl auf dem Sperrbildschirm. Es gilt die Zeitgrenze der
-/// Einstellungen.
+/// Shortcut "Talk": turns transmitting on or off without opening the
+/// app. Usable via Siri, the Shortcuts app, the Action button and as a
+/// shortcut on the Lock Screen. The time limit from the settings
+/// applies.
 struct ToggleTransmitIntent: AppIntent {
-    static let title: LocalizedStringResource = "Sprechen ein/aus"
+    static let title: LocalizedStringResource = "Talk On/Off"
     static let openAppWhenRun = false
 
     @MainActor
@@ -18,9 +18,9 @@ struct ToggleTransmitIntent: AppIntent {
     }
 }
 
-/// Beendet Senden (etwa als zweiter Kurzbefehl auf der Aktionstaste).
+/// Stops transmitting (e.g. as a second shortcut on the Action button).
 struct StopTransmitIntent: AppIntent {
-    static let title: LocalizedStringResource = "Senden beenden"
+    static let title: LocalizedStringResource = "Stop Transmitting"
     static let openAppWhenRun = false
 
     @MainActor
@@ -35,16 +35,16 @@ struct MumbleShortcuts: AppShortcutsProvider {
         AppShortcut(
             intent: ToggleTransmitIntent(),
             phrases: [
-                "Sprechen mit \(.applicationName)",
-                "\(.applicationName) senden",
+                "Talk with \(.applicationName)",
+                "Transmit with \(.applicationName)",
             ],
-            shortTitle: "Sprechen",
+            shortTitle: "Talk",
             systemImageName: "mic.fill"
         )
         AppShortcut(
             intent: StopTransmitIntent(),
-            phrases: ["\(.applicationName) Senden beenden"],
-            shortTitle: "Senden beenden",
+            phrases: ["Stop transmitting with \(.applicationName)"],
+            shortTitle: "Stop Transmitting",
             systemImageName: "mic.slash.fill"
         )
     }

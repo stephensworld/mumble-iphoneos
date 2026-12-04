@@ -4,8 +4,8 @@
 import MumbleKit
 import SwiftUI
 
-/// Angaben zu einem Kanal mit Beschreibung; lange Beschreibungen werden
-/// beim Öffnen vom Server angefordert.
+/// Details of a channel with its description; long descriptions are
+/// requested from the server when opened.
 struct ChannelInfoView: View {
     let channelID: UInt32
     @Environment(AppModel.self) private var model
@@ -22,31 +22,30 @@ struct ChannelInfoView: View {
                         } else if channel.descriptionHash != nil {
                             HStack {
                                 ProgressView()
-                                Text("Beschreibung wird geladen …")
+                                Text("Loading description…")
                             }
                         } else {
-                            Text("Keine Beschreibung").foregroundStyle(.secondary)
+                            Text("No Description").foregroundStyle(.secondary)
                         }
                     } header: {
-                        Text("Beschreibung")
+                        Text("Description")
                     }
                     Section {
-                        LabeledContent("Pfad", value: model.server.path(to: channelID).map(\.name).joined(separator: " / "))
-                        LabeledContent("Benutzer", value: "\(model.server.users(in: channelID).count)"
-                                       + (channel.maxUsers > 0 ? " von \(channel.maxUsers)" : ""))
-                        if channel.isTemporary { LabeledContent("Temporär", value: "ja") }
+                        LabeledContent("Path", value: model.server.path(to: channelID).map(\.name).joined(separator: " / "))
+                        LabeledContent("Users", value: userCount(of: channel))
+                        if channel.isTemporary { LabeledContent("Temporary", value: String(localized: "yes")) }
                         if !channel.links.isEmpty {
-                            LabeledContent("Verknüpft mit", value: channel.links.compactMap { model.server.channels[$0]?.name }
+                            LabeledContent("Linked to", value: channel.links.compactMap { model.server.channels[$0]?.name }
                                 .sorted().joined(separator: ", "))
                         }
                         if channel.isEnterRestricted && !channel.canEnter {
-                            Label("Betreten nicht erlaubt", systemImage: "lock")
+                            Label("Entering not allowed", systemImage: "lock")
                                 .foregroundStyle(.secondary)
                         }
                     }
                     if channel.id != model.server.ownUser?.channelID {
                         Section {
-                            Button("Kanal betreten") {
+                            Button("Enter Channel") {
                                 model.join(channel)
                                 dismiss()
                             }
@@ -54,17 +53,23 @@ struct ChannelInfoView: View {
                         }
                     }
                 } else {
-                    ContentUnavailableView("Kanal nicht mehr vorhanden", systemImage: "questionmark.folder")
+                    ContentUnavailableView("Channel No Longer Exists", systemImage: "questionmark.folder")
                 }
             }
-            .navigationTitle(model.server.channels[channelID]?.name ?? "Kanal")
+            .navigationTitle(model.server.channels[channelID]?.name ?? String(localized: "Channel"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) { Button("Fertig") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
             }
             .task {
                 if let channel = model.server.channels[channelID] { model.loadDescription(of: channel) }
             }
         }
+    }
+
+    private func userCount(of channel: Channel) -> String {
+        let count = model.server.users(in: channelID).count
+        guard channel.maxUsers > 0 else { return "\(count)" }
+        return String(localized: "\(count) of \(Int(channel.maxUsers))")
     }
 }

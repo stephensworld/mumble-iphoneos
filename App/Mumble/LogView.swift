@@ -3,7 +3,7 @@
 
 import SwiftUI
 
-/// Protokoll der App mit Teilen-Knopf (für Fehlermeldungen).
+/// Log of the app with a share button (for bug reports).
 struct LogView: View {
     @Environment(AppModel.self) private var model
 
@@ -20,13 +20,13 @@ struct LogView: View {
         }
         .overlay {
             if model.log.entries.isEmpty {
-                ContentUnavailableView("Noch keine Einträge", systemImage: "doc.text")
+                ContentUnavailableView("No Entries Yet", systemImage: "doc.text")
             }
         }
-        .navigationTitle("Protokoll")
+        .navigationTitle("Log")
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                ShareLink(item: model.log.text, subject: Text("Mumble Protokoll")) {
+                ShareLink(item: model.log.text, subject: Text("Mumble Log")) {
                     Image(systemName: "square.and.arrow.up")
                 }
             }

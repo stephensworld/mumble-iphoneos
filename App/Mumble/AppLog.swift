@@ -5,9 +5,9 @@ import Foundation
 import Observation
 import os
 
-/// Protokoll der App: geht an die Konsole (Subsystem `de.dl4ste.mumble`,
-/// in Xcode und in der Konsolen-App sichtbar) und in eine Liste, die sich
-/// in der App ansehen und teilen lässt.
+/// Log of the app: goes to the console (subsystem `de.dl4ste.mumble`,
+/// visible in Xcode and in the Console app) and into a list that can be
+/// viewed and shared in the app.
 @MainActor
 @Observable
 final class AppLog {
@@ -29,7 +29,7 @@ final class AppLog {
         }
     }
 
-    /// Gesamtes Protokoll als Text zum Teilen.
+    /// The whole log as text for sharing.
     var text: String {
         let formatter = DateFormatter()
         formatter.dateFormat = "yyyy-MM-dd HH:mm:ss.SSS"

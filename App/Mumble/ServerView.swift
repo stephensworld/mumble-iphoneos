@@ -4,7 +4,7 @@
 import MumbleKit
 import SwiftUI
 
-/// Kanalbaum mit Benutzern; Tippen auf einen Kanal wechselt hinein.
+/// Channel tree with users; tapping a channel moves into it.
 struct ServerView: View {
     @Environment(AppModel.self) private var model
     @State private var showSettings = false
@@ -18,7 +18,7 @@ struct ServerView: View {
                 StatusRow()
             }
             if let tree = model.server.tree() {
-                Section("Kanäle") {
+                Section("Channels") {
                     ForEach(Self.rows(for: tree)) { row in
                         switch row.kind {
                         case .channel(let channel, let depth, let count):
@@ -28,18 +28,18 @@ struct ServerView: View {
                                 .onTapGesture { model.join(channel) }
                                 .contextMenu {
                                     Button { model.join(channel) } label: {
-                                        Label("Betreten", systemImage: "arrow.right.circle")
+                                        Label("Enter", systemImage: "arrow.right.circle")
                                     }
                                     Button { infoChannel = ChannelSelection(id: channel.id) } label: {
-                                        Label("Beschreibung und Infos", systemImage: "info.circle")
+                                        Label("Description and Info", systemImage: "info.circle")
                                     }
                                     Button { openChat(.channel(channel.id)) } label: {
-                                        Label("Nachricht an Kanal", systemImage: "text.bubble")
+                                        Label("Message to Channel", systemImage: "text.bubble")
                                     }
                                 }
                                 .swipeActions(edge: .trailing) {
                                     Button { infoChannel = ChannelSelection(id: channel.id) } label: {
-                                        Label("Infos", systemImage: "info.circle")
+                                        Label("Info", systemImage: "info.circle")
                                     }
                                     .tint(.blue)
                                 }
@@ -50,12 +50,12 @@ struct ServerView: View {
                                     if isSelf {
                                         if !user.isRegistered {
                                             Button { model.registerSelf() } label: {
-                                                Label("Registrieren", systemImage: "person.badge.key")
+                                                Label("Register", systemImage: "person.badge.key")
                                             }
                                         }
                                     } else {
                                         Button { openChat(.users([user.session])) } label: {
-                                            Label("Private Nachricht", systemImage: "envelope")
+                                            Label("Private Message", systemImage: "envelope")
                                         }
                                     }
                                 }
@@ -66,7 +66,7 @@ struct ServerView: View {
                 Section {
                     HStack {
                         ProgressView()
-                        Text("Warte auf Kanalliste …")
+                        Text("Waiting for channel list…")
                     }
                 }
             }
@@ -74,18 +74,18 @@ struct ServerView: View {
         .safeAreaInset(edge: .bottom) {
             if model.connectionState == .connected { TransmitPanel() }
         }
-        .navigationTitle(model.server.rootChannel?.name ?? model.serverName ?? "Verbinde …")
+        .navigationTitle(model.server.rootChannel?.name ?? model.serverName ?? String(localized: "Connecting…"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
-                Button("Trennen", role: .destructive) { model.disconnect() }
+                Button("Disconnect", role: .destructive) { model.disconnect() }
             }
             ToolbarItemGroup(placement: .topBarTrailing) {
                 Button { openChat(nil) } label: {
                     Image(systemName: "bubble.left.and.bubble.right")
                         .overlay(alignment: .topTrailing) {
                             if model.unreadCount > 0 {
-                                Text("\(min(model.unreadCount, 99))")
+                                Text(verbatim: "\(min(model.unreadCount, 99))")
                                     .font(.caption2.bold())
                                     .foregroundStyle(.white)
                                     .padding(.horizontal, 4)
@@ -94,10 +94,10 @@ struct ServerView: View {
                             }
                         }
                 }
-                .accessibilityLabel("Nachrichten")
-                .accessibilityValue(model.unreadCount > 0 ? "\(model.unreadCount) ungelesen" : "")
+                .accessibilityLabel("Messages")
+                .accessibilityValue(model.unreadCount > 0 ? Text("\(model.unreadCount) unread") : Text(verbatim: ""))
                 Button { showSettings = true } label: { Image(systemName: "gearshape") }
-                    .accessibilityLabel("Einstellungen")
+                    .accessibilityLabel("Settings")
             }
         }
         .navigationDestination(isPresented: $showChat) { ChatView(target: chatTarget) }
@@ -110,12 +110,12 @@ struct ServerView: View {
         showChat = true
     }
 
-    /// Kanal für das Info-Blatt.
+    /// Channel for the info sheet.
     struct ChannelSelection: Identifiable {
         let id: UInt32
     }
 
-    // MARK: Baum als flache Liste
+    // MARK: Tree as a flat list
 
     struct Row: Identifiable {
         enum Kind {
@@ -138,7 +138,7 @@ struct ServerView: View {
     }
 }
 
-/// Verbindungs- und Sprachstatus.
+/// Connection and voice status.
 private struct StatusRow: View {
     @Environment(AppModel.self) private var model
 
@@ -151,20 +151,18 @@ private struct StatusRow: View {
             }
             if model.isAudioSuspended {
                 HStack {
-                    Label("Audio angehalten", systemImage: "speaker.slash")
+                    Label("Audio Paused", systemImage: "speaker.slash")
                         .foregroundStyle(.orange)
                     Spacer()
-                    Button("Fortsetzen") { model.resumeAudio() }
+                    Button("Resume") { model.resumeAudio() }
                         .buttonStyle(.bordered)
                 }
                 .font(.subheadline)
             }
             if let status = model.voiceStatus {
-                Text("Sprache: \(AppModel.describe(status.path))"
-                     + (status.udpPingMilliseconds.map { String(format: ", Ping %.0f ms", $0) } ?? ""))
+                Text(voiceText(status))
                     .font(.subheadline)
-                Text("Pakete UDP \(status.udpPacketsReceived), Tunnel \(status.tunnelPacketsReceived), "
-                     + "verloren \(status.local.lost), spät \(status.local.late)")
+                Text(packetText(status))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -180,13 +178,12 @@ private struct StatusRow: View {
                     .foregroundStyle(.red)
             }
             if let own = model.server.ownUser {
-                Text("\(own.name)" + (own.isRegistered ? " (registriert)" : "")
-                     + (model.clientCertificateName.map { ", Zertifikat \($0)" } ?? ", ohne Zertifikat"))
+                Text(identityText(own))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
             if let fingerprint = model.certificateFingerprint {
-                Text("Server SHA-256: \(fingerprint)")
+                Text(verbatim: "Server SHA-256: \(fingerprint)")
                     .font(.caption2.monospaced())
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
@@ -198,15 +195,35 @@ private struct StatusRow: View {
 
     private var stateText: String {
         if model.reconnectStatus != nil, model.connectionState != .connected {
-            return "Verbindung verloren"
+            return String(localized: "Connection lost")
         }
         return switch model.connectionState {
-        case .idle: "Bereit"
-        case .connecting: "Verbinde …"
-        case .synchronizing: "Anmeldung …"
-        case .connected: "Verbunden"
-        case .disconnected(let reason): "Getrennt" + (reason.map { ": \($0)" } ?? "")
+        case .idle: String(localized: "Ready")
+        case .connecting: String(localized: "Connecting…")
+        case .synchronizing: String(localized: "Logging in…")
+        case .connected: String(localized: "Connected")
+        case .disconnected(let reason):
+            reason.map { String(localized: "Disconnected: \($0)") } ?? String(localized: "Disconnected")
         }
+    }
+
+    private func voiceText(_ status: VoiceStatus) -> String {
+        let path = AppModel.describe(status.path)
+        guard let ping = status.udpPingMilliseconds else { return String(localized: "Voice: \(path)") }
+        return String(localized: "Voice: \(path), ping \(String(format: "%.0f", ping)) ms")
+    }
+
+    private func packetText(_ status: VoiceStatus) -> String {
+        let lost = Int(status.local.lost), late = Int(status.local.late)
+        return String(localized: "Packets UDP \(status.udpPacketsReceived), tunnel \(status.tunnelPacketsReceived), lost \(lost), late \(late)")
+    }
+
+    private func identityText(_ own: User) -> String {
+        let name = own.isRegistered ? String(localized: "\(own.name) (registered)") : own.name
+        guard let certificate = model.clientCertificateName else {
+            return String(localized: "\(name), no certificate")
+        }
+        return String(localized: "\(name), certificate \(certificate)")
     }
 
     private var stateIcon: String {
@@ -229,24 +246,24 @@ private struct ChannelRow: View {
         HStack {
             Image(systemName: isOwnChannel ? "bubble.left.and.bubble.right.fill" : "bubble.left.and.bubble.right")
                 .foregroundStyle(isOwnChannel ? Color.accentColor : .secondary)
-            Text(channel.name.isEmpty ? "Kanal \(channel.id)" : channel.name)
+            Text(channel.name.isEmpty ? String(localized: "Channel \(Int(channel.id))") : channel.name)
                 .fontWeight(isOwnChannel ? .semibold : .regular)
             if channel.description?.isEmpty == false || channel.descriptionHash != nil {
                 Image(systemName: "text.alignleft")
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                    .accessibilityLabel("mit Beschreibung")
+                    .accessibilityLabel("Has description")
             }
             Spacer()
             if userCount > 0 {
-                Text("\(userCount)")
+                Text(verbatim: "\(userCount)")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
         }
         .padding(.leading, CGFloat(depth) * 16)
         .accessibilityAddTraits(.isButton)
-        .accessibilityHint("Tippen, um in diesen Kanal zu wechseln; lange drücken für Beschreibung und Nachricht")
+        .accessibilityHint("Tap to move to this channel; touch and hold for description and message")
     }
 }
 
@@ -276,7 +293,8 @@ private struct UserRow: View {
         .padding(.leading, CGFloat(depth) * 16)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(([user.name] + Self.badges(for: user).map(\.label)
-                             + (user.isTalking ? ["spricht"] : []) + (user.isRegistered ? ["registriert"] : []))
+                             + (user.isTalking ? [String(localized: "talking")] : [])
+                             + (user.isRegistered ? [String(localized: "registered")] : []))
             .joined(separator: ", "))
     }
 
@@ -286,32 +304,32 @@ private struct UserRow: View {
         let label: String
     }
 
-    /// Symbole wie im Desktop-Client: vom Server stumm/taub rot, selbst
-    /// stumm/taub grau, unterdrückt orange.
+    /// Symbols as in the desktop client: muted/deafened by the server red,
+    /// self-muted/deafened gray, suppressed orange.
     static func badges(for user: User) -> [Badge] {
         var badges: [Badge] = []
-        if user.isPrioritySpeaker { badges.append(Badge(symbol: "megaphone", color: .blue, label: "Vorrangsprecher")) }
-        if user.isRecording { badges.append(Badge(symbol: "record.circle", color: .red, label: "nimmt auf")) }
+        if user.isPrioritySpeaker { badges.append(Badge(symbol: "megaphone", color: .blue, label: String(localized: "priority speaker"))) }
+        if user.isRecording { badges.append(Badge(symbol: "record.circle", color: .red, label: String(localized: "recording"))) }
         if user.isDeafened {
-            badges.append(Badge(symbol: "speaker.slash.fill", color: .red, label: "vom Server taub"))
+            badges.append(Badge(symbol: "speaker.slash.fill", color: .red, label: String(localized: "deafened by the server")))
         } else if user.isSelfDeafened {
-            badges.append(Badge(symbol: "speaker.slash", color: .secondary, label: "taub"))
+            badges.append(Badge(symbol: "speaker.slash", color: .secondary, label: String(localized: "deafened")))
         }
         if user.isMuted {
-            badges.append(Badge(symbol: "mic.slash.fill", color: .red, label: "vom Server stumm"))
+            badges.append(Badge(symbol: "mic.slash.fill", color: .red, label: String(localized: "muted by the server")))
         } else if user.isSuppressed {
-            badges.append(Badge(symbol: "mic.slash.fill", color: .orange, label: "unterdrückt"))
+            badges.append(Badge(symbol: "mic.slash.fill", color: .orange, label: String(localized: "suppressed")))
         } else if user.isSelfMuted && !user.isSelfDeafened {
-            badges.append(Badge(symbol: "mic.slash", color: .secondary, label: "stumm"))
+            badges.append(Badge(symbol: "mic.slash", color: .secondary, label: String(localized: "muted")))
         }
         if user.comment != nil || user.commentHash != nil {
-            badges.append(Badge(symbol: "text.bubble", color: .secondary, label: "mit Kommentar"))
+            badges.append(Badge(symbol: "text.bubble", color: .secondary, label: String(localized: "has comment")))
         }
         return badges
     }
 }
 
-/// Wiederverbinden: Grund, Versuch, Wartezeit, Netz.
+/// Reconnecting: reason, attempt, waiting time, network.
 private struct ReconnectRow: View {
     @Environment(AppModel.self) private var model
     let status: AppModel.ReconnectStatus
@@ -325,26 +343,26 @@ private struct ReconnectRow: View {
             }
             HStack {
                 if status.isWaitingForNetwork {
-                    Label("Warte auf Netz …", systemImage: "wifi.slash")
+                    Label("Waiting for network…", systemImage: "wifi.slash")
                 } else if let date = status.retryDate {
                     Label {
-                        Text("Versuch \(status.attempt) in \(date, style: .timer)")
+                        Text("Attempt \(status.attempt) in \(date, style: .timer)")
                     } icon: {
                         Image(systemName: "clock.arrow.circlepath")
                     }
                 } else {
-                    Label("Versuch \(status.attempt) läuft …", systemImage: "arrow.triangle.2.circlepath")
+                    Label("Attempt \(status.attempt) in progress…", systemImage: "arrow.triangle.2.circlepath")
                 }
                 Spacer()
                 if status.retryDate != nil {
-                    Button("Jetzt") { model.reconnectNow() }
+                    Button("Now") { model.reconnectNow() }
                         .buttonStyle(.bordered)
                 }
             }
             .font(.subheadline)
             .foregroundStyle(.orange)
             if let path = model.networkPath {
-                Text("Netz: \(path.summary)")
+                Text("Network: \(path.summary)")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

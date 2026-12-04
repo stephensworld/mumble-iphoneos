@@ -1,0 +1,36 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "Stop transmitting with ${applicationName}" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "${applicationName} Senden beenden"
+          }
+        }
+      }
+    },
+    "Talk with ${applicationName}" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sprechen mit ${applicationName}"
+          }
+        }
+      }
+    },
+    "Transmit with ${applicationName}" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "${applicationName} senden"
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}

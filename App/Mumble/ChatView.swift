@@ -4,12 +4,12 @@
 import MumbleKit
 import SwiftUI
 
-/// Chatverlauf der Verbindung mit Eingabezeile. Ohne andere Wahl geht eine
-/// Nachricht an den eigenen Kanal.
+/// Chat history of the connection with an input line. Without another
+/// choice, a message goes to the own channel.
 struct ChatView: View {
     @Environment(AppModel.self) private var model
     @State private var draft = ""
-    /// Gewählter Empfänger; `nil` heißt: eigener Kanal.
+    /// Selected recipient; `nil` means: own channel.
     @State private var target: TextMessageTarget?
     @FocusState private var inputFocused: Bool
 
@@ -31,7 +31,7 @@ struct ChatView: View {
             .listStyle(.plain)
             .overlay {
                 if model.messages.isEmpty {
-                    ContentUnavailableView("Noch keine Nachrichten", systemImage: "bubble.left.and.bubble.right")
+                    ContentUnavailableView("No Messages Yet", systemImage: "bubble.left.and.bubble.right")
                 }
             }
             .onChange(of: model.messages.last?.id) {
@@ -44,7 +44,7 @@ struct ChatView: View {
             }
         }
         .safeAreaInset(edge: .bottom) { inputBar }
-        .navigationTitle("Nachrichten")
+        .navigationTitle("Messages")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear { model.isChatVisible = true }
         .onDisappear { model.isChatVisible = false }
@@ -53,23 +53,23 @@ struct ChatView: View {
     private var inputBar: some View {
         VStack(alignment: .leading, spacing: 6) {
             Menu {
-                Button { target = nil } label: { Label("Eigener Kanal", systemImage: "bubble.left.and.bubble.right") }
+                Button { target = nil } label: { Label("Own Channel", systemImage: "bubble.left.and.bubble.right") }
                 if let channel = model.server.ownUser?.channelID {
                     Button { target = .tree(channel) } label: {
-                        Label("Eigener Kanal mit Unterkanälen", systemImage: "list.bullet.indent")
+                        Label("Own Channel with Subchannels", systemImage: "list.bullet.indent")
                     }
                 }
-                Section("Privat") {
+                Section("Private") {
                     ForEach(otherUsers) { user in
                         Button(user.name) { target = .users([user.session]) }
                     }
                 }
             } label: {
-                Label("An: \(targetDescription)", systemImage: "chevron.up.chevron.down")
+                Label("To: \(targetDescription)", systemImage: "chevron.up.chevron.down")
                     .font(.caption)
             }
             HStack(alignment: .bottom) {
-                TextField("Nachricht", text: $draft, axis: .vertical)
+                TextField("Message", text: $draft, axis: .vertical)
                     .lineLimit(1...5)
                     .textFieldStyle(.roundedBorder)
                     .focused($inputFocused)
@@ -80,7 +80,7 @@ struct ChatView: View {
                 }
                 .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                           || model.connectionState != .connected)
-                .accessibilityLabel("Senden")
+                .accessibilityLabel("Send")
             }
         }
         .padding(.horizontal)
@@ -97,19 +97,23 @@ struct ChatView: View {
     private var targetDescription: String {
         switch effectiveTarget {
         case .channel(let id):
-            let name = model.server.channels[id]?.name ?? "Kanal \(id)"
-            return target == nil ? "eigener Kanal (\(name))" : name
+            let name = channelName(id)
+            return target == nil ? String(localized: "own channel (\(name))") : name
         case .tree(let id):
-            return "\(model.server.channels[id]?.name ?? "Kanal \(id)") mit Unterkanälen"
+            return String(localized: "\(channelName(id)) with subchannels")
         case .users(let sessions):
             return sessions.compactMap { model.server.users[$0]?.name }.joined(separator: ", ")
         }
     }
 
+    private func channelName(_ id: UInt32) -> String {
+        model.server.channels[id]?.name ?? String(localized: "Channel \(Int(id))")
+    }
+
     private func send() {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
-        // Privatempfänger hat den Server verlassen: zurück zum Kanal.
+        // The private recipient has left the server: back to the channel.
         if case .users(let sessions) = effectiveTarget, sessions.allSatisfy({ model.server.users[$0] == nil }) {
             target = nil
             return
@@ -152,14 +156,20 @@ private struct MessageBubble: View {
 
     private var header: String {
         let time = message.date.formatted(date: .omitted, time: .shortened)
-        let target: String
+        let sender = message.isOwn ? String(localized: "Me") : message.senderName
+        let from = "\(time) · \(sender)"
         switch message.kind {
-        case .channel: target = message.targetName.map { " in \($0)" } ?? ""
-        case .tree: target = message.targetName.map { " in \($0) (mit Unterkanälen)" } ?? ""
+        case .channel:
+            guard let name = message.targetName else { return from }
+            return String(localized: "\(from) in \(name)")
+        case .tree:
+            guard let name = message.targetName else { return from }
+            return String(localized: "\(from) in \(name) (with subchannels)")
         case .privateMessage:
-            target = message.isOwn ? " privat an \(message.targetName ?? "?")" : " privat"
-        case .server: target = ""
+            return message.isOwn ? String(localized: "\(from) privately to \(message.targetName ?? "?")")
+                : String(localized: "\(from) privately")
+        case .server:
+            return from
         }
-        return message.isOwn ? "\(time) · Ich\(target)" : "\(time) · \(message.senderName)\(target)"
     }
 }

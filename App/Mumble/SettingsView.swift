@@ -4,8 +4,8 @@
 import MumbleKit
 import SwiftUI
 
-/// Einstellungen: Senden, Sprachaktivierung, Audio, Hinweistöne,
-/// Zertifikate, bekannte Server, Protokoll.
+/// Settings: transmitting, voice activation, audio, notification sounds,
+/// certificates, known servers, log.
 struct SettingsView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
@@ -27,92 +27,92 @@ struct SettingsView: View {
         NavigationStack {
             Form {
                 Section {
-                    Picker("Sendemodus", selection: $transmitMode) {
-                        Text("Sprechtaste").tag(TransmitMode.pushToTalk.rawValue)
-                        Text("Sprachaktivierung").tag(TransmitMode.voiceActivation.rawValue)
-                        Text("Dauernd").tag(TransmitMode.continuous.rawValue)
+                    Picker("Transmit Mode", selection: $transmitMode) {
+                        Text("Push to Talk").tag(TransmitMode.pushToTalk.rawValue)
+                        Text("Voice Activation").tag(TransmitMode.voiceActivation.rawValue)
+                        Text("Continuous").tag(TransmitMode.continuous.rawValue)
                     }
                     Picker("Bitrate", selection: $bitrateKbps) {
-                        ForEach(AppSettings.bitrates, id: \.self) { Text("\($0) kbit/s").tag($0) }
+                        ForEach(AppSettings.bitrates, id: \.self) { Text(verbatim: "\($0) kbit/s").tag($0) }
                     }
-                    Picker("Paketlänge", selection: $packetMilliseconds) {
-                        ForEach(AppSettings.packetLengths, id: \.self) { Text("\($0) ms").tag($0) }
+                    Picker("Packet Length", selection: $packetMilliseconds) {
+                        ForEach(AppSettings.packetLengths, id: \.self) { Text(verbatim: "\($0) ms").tag($0) }
                     }
                     if let bitrate = model.effectiveBitrate, let packet = model.effectivePacketMilliseconds {
-                        LabeledContent("Effektiv", value: String(format: "%.0f kbit/s, %ld ms", Double(bitrate) / 1_000, packet))
+                        LabeledContent("Effective", value: String(format: "%.0f kbit/s, %ld ms", Double(bitrate) / 1_000, packet))
                     }
                     if let limit = model.bandwidthLimit {
-                        LabeledContent("Grenze des Servers", value: String(format: "%.0f kbit/s", Double(limit) / 1_000))
+                        LabeledContent("Server Limit", value: String(format: "%.0f kbit/s", Double(limit) / 1_000))
                     }
                 } header: {
-                    Text("Senden")
+                    Text("Transmitting")
                 } footer: {
-                    Text("Liegen Bitrate und Paket-Overhead über der Grenze des Servers, werden Pakete länger und die Bitrate sinkt automatisch.")
+                    Text("If bitrate and packet overhead exceed the server limit, packets get longer and the bitrate drops automatically.")
                 }
 
                 Section {
                     VStack(alignment: .leading) {
-                        Text(String(format: "Schwelle %.0f dBFS", vadThreshold))
+                        Text("Threshold \(String(format: "%.0f", vadThreshold)) dBFS")
                         Slider(value: $vadThreshold, in: -70 ... -10, step: 1)
-                            .accessibilityLabel("Schwelle")
+                            .accessibilityLabel("Threshold")
                     }
-                    Stepper("Haltezeit \(vadHoldMilliseconds) ms", value: $vadHoldMilliseconds, in: 0...2_000, step: 50)
+                    Stepper("Hold Time \(vadHoldMilliseconds) ms", value: $vadHoldMilliseconds, in: 0...2_000, step: 50)
                     if model.connectionState == .connected {
                         LevelMeter(level: model.inputLevel, threshold: Float(vadThreshold), active: model.isTransmitting)
                     }
                 } header: {
-                    Text("Sprachaktivierung")
+                    Text("Voice Activation")
                 } footer: {
-                    Text("Gesendet wird, wenn der Pegel über der Schwelle und mindestens 10 dB über dem Grundrauschen liegt; nach der Haltezeit Stille endet die Übertragung.")
+                    Text("Transmitting starts when the level is above the threshold and at least 10 dB above the noise floor; after the hold time of silence the transmission ends.")
                 }
 
                 Section {
                     VStack(alignment: .leading) {
-                        Text("Lautstärke \(Int((playbackVolume * 100).rounded())) %")
+                        Text("Volume \(Int((playbackVolume * 100).rounded())) %")
                         Slider(value: $playbackVolume, in: 0...1, step: 0.05)
-                            .accessibilityLabel("Lautstärke")
+                            .accessibilityLabel("Volume")
                     }
-                    Toggle("Echounterdrückung", isOn: $voiceProcessing)
-                    Toggle("Lautsprecher statt Hörmuschel", isOn: $preferSpeaker)
-                    Toggle("Aufnahme mit geringer Latenz", isOn: $lowLatencyCapture)
+                    Toggle("Echo Cancellation", isOn: $voiceProcessing)
+                    Toggle("Speaker Instead of Receiver", isOn: $preferSpeaker)
+                    Toggle("Low-Latency Recording", isOn: $lowLatencyCapture)
                 } header: {
                     Text("Audio")
                 } footer: {
-                    Text("Echounterdrückung, Lautsprecher und Aufnahmeart wirken beim nächsten Verbinden. Ohne geringe Latenz wird ein Tap mit etwa 100 ms Puffer verwendet.")
+                    Text("Echo cancellation, speaker and recording method take effect on the next connection. Without low latency, a tap with a buffer of about 100 ms is used.")
                 }
 
                 Section {
-                    Toggle("Headset-Taste schaltet Senden", isOn: $headsetButton)
-                    Picker("Höchstdauer", selection: $transmitTimeLimit) {
+                    Toggle("Headset Button Toggles Transmitting", isOn: $headsetButton)
+                    Picker("Maximum Duration", selection: $transmitTimeLimit) {
                         ForEach(AppSettings.transmitTimeLimits, id: \.self) { seconds in
                             Text(Self.describeLimit(seconds)).tag(seconds)
                         }
                     }
                     if SystemPushToTalk.isAvailable {
-                        Label("Systemsprechtaste auf dem Sperrbildschirm aktiv", systemImage: "lock.iphone")
+                        Label("System push-to-talk button active on the Lock Screen", systemImage: "lock.iphone")
                             .font(.footnote)
                     }
                 } header: {
-                    Text("Sprechtaste außerhalb der App")
+                    Text("Push to Talk Outside the App")
                 } footer: {
-                    Text("Im Modus Sprechtaste: Die Taste am Bluetooth-Headset oder an der Kopfhörer-Fernbedienung schaltet Senden ein und wieder aus, auch bei gesperrtem Bildschirm. Ebenso der Kurzbefehl „Sprechen ein/aus“ (Siri, Kurzbefehle-App, Aktionstaste). Nach der Höchstdauer endet Senden von selbst.")
+                    Text("In Push to Talk mode, the button on a Bluetooth headset or headphone remote turns transmitting on and off again, even when the screen is locked. So does the shortcut “Talk On/Off” (Siri, Shortcuts app, Action button). After the maximum duration, transmitting stops by itself.")
                 }
 
                 Section {
-                    Toggle("Hinweistöne", isOn: $notificationSounds)
+                    Toggle("Notification Sounds", isOn: $notificationSounds)
                 } footer: {
-                    Text("Kurzer Ton bei Textnachrichten und wenn jemand deinen Kanal betritt oder verlässt.")
+                    Text("A short sound for text messages and when someone enters or leaves your channel.")
                 }
 
                 Section {
                     NavigationLink { CertificatesView() } label: {
-                        Label("Zertifikate", systemImage: "person.text.rectangle")
+                        Label("Certificates", systemImage: "person.text.rectangle")
                     }
                     NavigationLink { KnownServersView() } label: {
-                        Label("Bekannte Serverzertifikate", systemImage: "lock.shield")
+                        Label("Known Server Certificates", systemImage: "lock.shield")
                     }
                     NavigationLink { LogView() } label: {
-                        Label("Protokoll", systemImage: "doc.text")
+                        Label("Log", systemImage: "doc.text")
                     }
                 }
 
@@ -121,10 +121,10 @@ struct SettingsView: View {
                         .font(.footnote)
                 }
             }
-            .navigationTitle("Einstellungen")
+            .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) { Button("Fertig") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
             }
             .onChange(of: transmitMode) { model.settingsChanged() }
             .onChange(of: bitrateKbps) { model.settingsChanged() }
@@ -139,15 +139,15 @@ struct SettingsView: View {
 
     private static func describeLimit(_ seconds: Int) -> String {
         switch seconds {
-        case 0: "keine"
+        case 0: String(localized: "None")
         case ..<60: "\(seconds) s"
         default: "\(seconds / 60) min"
         }
     }
 }
 
-/// Gespeicherte Fingerabdrücke von Serverzertifikaten (Vertrauen beim
-/// ersten Kontakt) ansehen und löschen.
+/// View and delete stored fingerprints of server certificates (trust on
+/// first use).
 struct KnownServersView: View {
     @Environment(AppModel.self) private var model
     @State private var entries: [TrustedServerCertificate] = []
@@ -170,31 +170,31 @@ struct KnownServersView: View {
                     for index in offsets {
                         let entry = entries[index]
                         model.trustStore.setFingerprint(nil, host: entry.host, port: entry.port)
-                        model.log.add("Serverzertifikat für \(entry.host):\(entry.port) vergessen")
+                        model.log.add("Forgot server certificate for \(entry.host):\(entry.port)")
                     }
                     reload()
                 }
             } footer: {
-                Text("Nach dem Löschen fragt die App beim nächsten Verbinden wieder nach, ob dem Zertifikat vertraut wird.")
+                Text("After deleting, the app asks again on the next connection whether to trust the certificate.")
             }
         }
         .overlay {
             if entries.isEmpty {
-                ContentUnavailableView("Keine gespeicherten Zertifikate", systemImage: "lock.shield")
+                ContentUnavailableView("No Stored Certificates", systemImage: "lock.shield")
             }
         }
-        .navigationTitle("Serverzertifikate")
+        .navigationTitle("Server Certificates")
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Button("Alle löschen", role: .destructive) { confirmRemoveAll = true }
+                Button("Delete All", role: .destructive) { confirmRemoveAll = true }
                     .disabled(entries.isEmpty)
             }
         }
-        .confirmationDialog("Alle gespeicherten Serverzertifikate löschen?", isPresented: $confirmRemoveAll,
+        .confirmationDialog("Delete all stored server certificates?", isPresented: $confirmRemoveAll,
                             titleVisibility: .visible) {
-            Button("Alle löschen", role: .destructive) {
+            Button("Delete All", role: .destructive) {
                 model.trustStore.removeAll()
-                model.log.add("Alle Serverzertifikate vergessen")
+                model.log.add("Forgot all server certificates")
                 reload()
             }
         }

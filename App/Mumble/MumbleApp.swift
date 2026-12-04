@@ -16,17 +16,17 @@ struct MumbleApp: App {
                 .environment(model)
                 .task { model.appLaunched() }
                 .onChange(of: scenePhase) { _, phase in
-                    // „Inaktiv“ (Kontrollzentrum, App-Umschalter) zählt nicht.
+                    // "Inactive" (Control Center, app switcher) does not count.
                     if phase != .inactive { model.scenePhaseChanged(isActive: phase == .active) }
                 }
                 .onOpenURL { url in
                     do {
                         model.incomingLink = try MumbleURL(validating: url.absoluteString)
                     } catch {
-                        model.linkError = "\(error)"
+                        model.linkError = error.localizedDescription
                     }
                 }
-                .alert("Link nicht verwendbar",
+                .alert("Link not usable",
                        isPresented: Binding(get: { model.linkError != nil }, set: { if !$0 { model.linkError = nil } })) {
                     Button("OK", role: .cancel) { model.linkError = nil }
                 } message: {
@@ -37,7 +37,7 @@ struct MumbleApp: App {
     }
 }
 
-/// Serverliste oder Serveransicht, je nach Verbindungszustand.
+/// Server list or server view, depending on the connection state.
 struct RootView: View {
     @Environment(AppModel.self) private var model
 
@@ -53,21 +53,23 @@ struct RootView: View {
             trustTitle,
             isPresented: Binding(
                 get: { model.trustRequest != nil },
-                // Beide Knöpfe beantworten die Frage selbst; ein Setzen auf
-                // false vor der Knopf-Aktion darf „Vertrauen“ nicht überholen.
+                // Both buttons answer the question themselves; setting this to
+                // false before the button action must not overtake "Trust".
                 set: { _ in }
             ),
             presenting: model.trustRequest
         ) { _ in
-            Button("Vertrauen") { model.answerTrust(true) }
-            Button("Abbrechen", role: .cancel) { model.answerTrust(false) }
+            Button("Trust") { model.answerTrust(true) }
+            Button("Cancel", role: .cancel) { model.answerTrust(false) }
         } message: { request in
             Text(Self.trustMessage(for: request))
         }
     }
 
     private var trustTitle: String {
-        model.trustRequest?.previousFingerprint == nil ? "Unbekanntes Serverzertifikat" : "Serverzertifikat geändert"
+        model.trustRequest?.previousFingerprint == nil
+            ? String(localized: "Unknown Server Certificate")
+            : String(localized: "Server Certificate Changed")
     }
 
     private static func trustMessage(for request: AppModel.TrustRequest) -> String {
@@ -79,9 +81,9 @@ struct RootView: View {
         lines.append("SHA-256:\n\(chain.sha256Fingerprint ?? "?")")
         lines.append("SHA-1:\n\(chain.sha1Fingerprint ?? "?")")
         if let previous = request.previousFingerprint {
-            lines.append("Bisher gespeichert (SHA-256):\n\(previous)")
+            lines.append(String(localized: "Previously stored (SHA-256):\n\(previous)"))
         }
-        lines.append("Die Entscheidung wird für diesen Server gespeichert.")
+        lines.append(String(localized: "The decision is saved for this server."))
         return lines.joined(separator: "\n\n")
     }
 }

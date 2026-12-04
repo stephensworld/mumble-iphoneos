@@ -5,8 +5,8 @@ import Foundation
 import MumbleKit
 import SwiftData
 
-/// Eintrag der Serverliste, gespeichert mit SwiftData. Das Passwort liegt
-/// im Schlüsselbund unter der Kennung `id`.
+/// Entry of the server list, stored with SwiftData. The password is kept
+/// in the keychain under the identifier `id`.
 @Model
 final class FavoriteServer {
     @Attribute(.unique) var id: UUID
@@ -14,9 +14,9 @@ final class FavoriteServer {
     var host: String
     var port: Int
     var username: String
-    /// SHA-1 des Client-Zertifikats; `nil` heißt Standardzertifikat.
+    /// SHA-1 of the client certificate; `nil` means the default certificate.
     var certificateHash: String? = nil
-    /// Zugriffstoken, durch Zeilenumbrüche getrennt.
+    /// Access tokens, separated by line breaks.
     var accessTokens: String
     var createdAt: Date
     var lastConnectedAt: Date? = nil
@@ -32,7 +32,7 @@ final class FavoriteServer {
         update(from: favorite)
     }
 
-    /// Als Wertetyp, etwa zum Bearbeiten und Verbinden.
+    /// As a value type, e.g. for editing and connecting.
     var value: ServerFavorite {
         ServerFavorite(name: name, host: host, port: UInt16(clamping: port), username: username,
                        certificateHash: certificateHash,
@@ -52,12 +52,12 @@ final class FavoriteServer {
     var address: ServerAddress { value.address }
     var displayName: String { value.displayName }
 
-    /// Passwort des Servers aus dem Schlüsselbund.
+    /// Password of the server from the keychain.
     func loadPassword() -> String? {
         KeychainPasswordStore().password(for: id.uuidString)
     }
 
-    /// Setzt oder löscht (leer) das Passwort im Schlüsselbund.
+    /// Sets or deletes (empty) the password in the keychain.
     func storePassword(_ password: String?) throws {
         try KeychainPasswordStore().setPassword(password, for: id.uuidString)
     }

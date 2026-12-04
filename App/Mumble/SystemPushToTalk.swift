@@ -7,18 +7,18 @@ import Foundation
 import AVFoundation
 import PushToTalk
 
-/// Sprechtaste des Systems (Push-to-Talk-Framework, iOS 16+): Knopf auf
-/// dem Sperrbildschirm und in der Dynamic Island, solange ein Kanal
-/// beigetreten ist.
+/// The system's push-to-talk button (Push to Talk framework, iOS 16+): a
+/// button on the Lock Screen and in the Dynamic Island while a channel is
+/// joined.
 ///
-/// Nur mit dem Build-Schalter `MUMBLE_PUSH_TO_TALK` (siehe
-/// `App/pushtotalk.yml`) und dem Entitlement
-/// `com.apple.developer.push-to-talk`. Genutzt wird nur der Systemknopf für
-/// eigenes Senden. Empfang läuft wie ohne Framework über den
-/// Hintergrundmodus „Audio“ und die dauerhaft aktive Audio-Session; PTT-
-/// Push-Nachrichten gibt es nicht, weil der Mumble-Server keine schickt.
-/// Aktive Sprecher werden dem System nicht gemeldet, weil das Framework
-/// danach die Audio-Session selbst deaktivieren würde.
+/// Only with the build flag `MUMBLE_PUSH_TO_TALK` (see
+/// `App/pushtotalk.yml`) and the entitlement
+/// `com.apple.developer.push-to-talk`. Only the system button for own
+/// transmitting is used. Receiving works as without the framework, via the
+/// "audio" background mode and the permanently active audio session; there
+/// are no PTT push notifications, because the Mumble server sends none.
+/// Active speakers are not reported to the system, because the framework
+/// would then deactivate the audio session itself.
 @MainActor
 final class SystemPushToTalk: NSObject {
     static let isAvailable = true
@@ -26,7 +26,7 @@ final class SystemPushToTalk: NSObject {
     private var manager: PTChannelManager?
     private var isSystemTransmitting = false
     private var pendingJoinName: String?
-    /// Feste Kennung des einen Kanals dieser App.
+    /// Fixed identifier of the one channel of this app.
     private let channelUUID: UUID = {
         let key = "systemPushToTalkChannel"
         if let text = UserDefaults.standard.string(forKey: key), let uuid = UUID(uuidString: text) { return uuid }
@@ -38,8 +38,8 @@ final class SystemPushToTalk: NSObject {
 
     private var model: AppModel { AppModel.shared }
 
-    /// Beim Start der App: Kanalverwaltung anlegen (auch, damit ein vom
-    /// System wiederhergestellter Kanal verlassen werden kann).
+    /// When the app starts: create the channel manager (also so that a
+    /// channel restored by the system can be left).
     func start() {
         guard manager == nil else { return }
         Task {
@@ -54,12 +54,12 @@ final class SystemPushToTalk: NSObject {
                     sessionStarted(name: name)
                 }
             } catch {
-                model.log.add("Systemsprechtaste nicht verfügbar: \(error.localizedDescription)")
+                model.log.add("System push-to-talk not available: \(error.localizedDescription)")
             }
         }
     }
 
-    /// Sitzung beginnt (im Vordergrund): Kanal beitreten.
+    /// The session starts (in the foreground): join the channel.
     func sessionStarted(name: String) {
         UserDefaults.standard.set(name, forKey: Self.nameKey)
         guard let manager else {
@@ -69,15 +69,15 @@ final class SystemPushToTalk: NSObject {
         manager.requestJoinChannel(channelUUID: channelUUID, descriptor: PTChannelDescriptor(name: name, image: nil))
     }
 
-    /// Sitzung endet: Kanal verlassen.
+    /// The session ends: leave the channel.
     func sessionEnded() {
         pendingJoinName = nil
         guard let manager, manager.activeChannelUUID != nil else { return }
         manager.leaveChannel(channelUUID: channelUUID)
     }
 
-    /// Senden endete aus anderem Grund (Zeitgrenze, Unterbrechung): die
-    /// Anzeige des Systems mitnehmen.
+    /// Transmitting ended for another reason (time limit, interruption):
+    /// bring the system's display along.
     func transmittingChanged(_ active: Bool) {
         guard !active, isSystemTransmitting, let manager else { return }
         manager.stopTransmitting(channelUUID: channelUUID)
@@ -97,7 +97,7 @@ final class SystemPushToTalk: NSObject {
     fileprivate func left() {
         isSystemTransmitting = false
         model.setPushToTalk(false, source: .system)
-        // Über die Systemanzeige verlassen: Sitzung beenden.
+        // Left via the system display: end the session.
         if model.isSessionActive { model.disconnect() }
     }
 }
@@ -105,13 +105,13 @@ final class SystemPushToTalk: NSObject {
 extension SystemPushToTalk: PTChannelManagerDelegate {
     nonisolated func channelManager(_ channelManager: PTChannelManager, didJoinChannel channelUUID: UUID,
                                     reason: PTChannelJoinReason) {
-        Task { @MainActor in self.model.log.add("Systemsprechtaste: Kanal beigetreten") }
+        Task { @MainActor in self.model.log.add("System push-to-talk: channel joined") }
     }
 
     nonisolated func channelManager(_ channelManager: PTChannelManager, didLeaveChannel channelUUID: UUID,
                                     reason: PTChannelLeaveReason) {
         Task { @MainActor in
-            self.model.log.add("Systemsprechtaste: Kanal verlassen")
+            self.model.log.add("System push-to-talk: channel left")
             self.left()
         }
     }
@@ -127,25 +127,25 @@ extension SystemPushToTalk: PTChannelManagerDelegate {
     }
 
     nonisolated func channelManager(_ channelManager: PTChannelManager, receivedEphemeralPushToken pushToken: Data) {
-        // Ohne Push-Dienst des Servers nicht verwendet.
+        // Not used without a push service on the server.
     }
 
     nonisolated func incomingPushResult(channelManager: PTChannelManager, channelUUID: UUID,
                                         pushPayload: [String: Any]) -> PTPushResult {
-        // Kommt nicht vor (keine Push-Nachrichten); vorsichtshalber verlassen.
+        // Does not occur (no push notifications); leave as a precaution.
         .leaveChannel
     }
 
     nonisolated func channelManager(_ channelManager: PTChannelManager, didActivate audioSession: AVAudioSession) {
-        Task { @MainActor in self.model.log.add("Systemsprechtaste: Audio-Session aktiviert") }
+        Task { @MainActor in self.model.log.add("System push-to-talk: audio session activated") }
     }
 
     nonisolated func channelManager(_ channelManager: PTChannelManager, didDeactivate audioSession: AVAudioSession) {
         Task { @MainActor in
-            self.model.log.add("Systemsprechtaste: Audio-Session deaktiviert")
-            // Der Empfang braucht die dauerhaft aktive Audio-Session: nach dem
-            // Senden über den Systemknopf wieder aktivieren und die Engine
-            // neu aufbauen.
+            self.model.log.add("System push-to-talk: audio session deactivated")
+            // Receiving needs the permanently active audio session: activate
+            // it again after transmitting via the system button and rebuild
+            // the engine.
             if self.model.isSessionActive { self.model.resumeAudio() }
         }
     }
@@ -153,13 +153,13 @@ extension SystemPushToTalk: PTChannelManagerDelegate {
     nonisolated func channelManager(_ channelManager: PTChannelManager, failedToJoinChannel channelUUID: UUID,
                                     error: any Error) {
         let text = error.localizedDescription
-        Task { @MainActor in self.model.log.add("Systemsprechtaste: Beitritt fehlgeschlagen: \(text)") }
+        Task { @MainActor in self.model.log.add("System push-to-talk: joining failed: \(text)") }
     }
 
     nonisolated func channelManager(_ channelManager: PTChannelManager,
                                     failedToBeginTransmittingInChannel channelUUID: UUID, error: any Error) {
         let text = error.localizedDescription
-        Task { @MainActor in self.model.log.add("Systemsprechtaste: Senden nicht möglich: \(text)") }
+        Task { @MainActor in self.model.log.add("System push-to-talk: cannot transmit: \(text)") }
     }
 }
 
@@ -171,9 +171,9 @@ extension SystemPushToTalk: PTChannelRestorationDelegate {
 
 #else
 
-/// Ohne Build-Schalter `MUMBLE_PUSH_TO_TALK`: keine Systemsprechtaste.
-/// Senden von außen geht über den Kurzbefehl „Sprechen“ und die
-/// Headset-Taste.
+/// Without the build flag `MUMBLE_PUSH_TO_TALK`: no system push-to-talk
+/// button. Transmitting from outside the app works via the shortcut
+/// "Talk" and the headset button.
 @MainActor
 final class SystemPushToTalk {
     static let isAvailable = false

@@ -3,24 +3,24 @@
 
 import MediaPlayer
 
-/// Taste am Bluetooth-Headset oder an der Kopfhörer-Fernbedienung als
-/// Sprechtaste (Umschalten: einmal drücken sendet, noch einmal beendet).
+/// Button on the Bluetooth headset or on the headphone remote as a
+/// push-to-talk button (toggle: press once to transmit, again to stop).
 ///
-/// iOS meldet die Taste über die Fernbedienungs-Kommandos des Systems an
-/// die App, die gerade Audio wiedergibt („Now Playing“). Je nach Headset
-/// und Zustand kommt Play, Pause oder Play/Pause; alle drei schalten um,
-/// weil sich die Richtung nicht verlässlich vorhersagen lässt. Als
-/// Nebeneffekt erscheint auf dem Sperrbildschirm eine Wiedergabe-Kachel,
-/// deren Play/Pause-Knopf ebenfalls umschaltet.
+/// iOS reports the button via the system's remote commands to the app
+/// that is currently playing audio ("Now Playing"). Depending on the
+/// headset and state, Play, Pause or Play/Pause arrives; all three toggle,
+/// because the direction cannot be predicted reliably. As a side effect,
+/// a playback tile appears on the Lock Screen whose Play/Pause button
+/// toggles as well.
 @MainActor
 final class HardwareButtonPushToTalk {
-    /// Wird bei jedem Tastendruck gerufen.
+    /// Called on every button press.
     var onPress: (@MainActor () -> Void)?
     private(set) var isEnabled = false
     private var registrations: [(command: MPRemoteCommand, target: Any)] = []
 
-    /// Ein- oder ausschalten und den Titel (Kanal, Server) für die
-    /// Systemanzeige setzen.
+    /// Turns it on or off and sets the title (channel, server) for the
+    /// system display.
     func update(enabled: Bool, title: String, subtitle: String?) {
         if enabled != isEnabled {
             if enabled { register() } else { unregister() }
@@ -41,8 +41,8 @@ final class HardwareButtonPushToTalk {
         for command in [center.togglePlayPauseCommand, center.playCommand, center.pauseCommand] {
             command.isEnabled = true
             let target = command.addTarget { @Sendable [weak self] _ in
-                // Auf welchem Thread das System ruft, ist nicht zugesichert:
-                // auf den Main Actor wechseln und sofort bestätigen.
+                // The thread the system calls on is not guaranteed:
+                // switch to the main actor and confirm immediately.
                 Task { @MainActor in self?.onPress?() }
                 return .success
             }
