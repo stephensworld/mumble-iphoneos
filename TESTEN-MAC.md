@@ -1,12 +1,14 @@
 # App auf dem iPhone ausprobieren (Meilenstein 5)
 
+Englische Fassung: [TESTING-MAC.md](TESTING-MAC.md)
+
 Die App verwaltet eine Serverliste und Client-Zertifikate, verbindet
 sich, zeigt Kanäle und Benutzer, wechselt Kanäle, spielt Sprache ab,
 sendet (Sprechtaste, Sprachaktivierung, dauernd) und tauscht
 Textnachrichten aus. Seit Meilenstein 5 läuft sie im Hintergrund weiter,
 verbindet nach Abbrüchen und Netzwechseln selbst neu und lässt sich per
 Headset-Taste und Kurzbefehl zum Senden schalten. Hochladen nach
-TestFlight: `TESTFLIGHT.md`.
+TestFlight: `TESTFLIGHT.de.md`.
 
 Du brauchst: Mac mit Xcode 26 oder neuer, ein iPhone mit iOS 17 oder
 neuer, ein USB-Kabel, einen Mumble-Server (1.5 oder älter) und einen
@@ -43,7 +45,7 @@ Nach Änderungen an `project.yml` oder nach einem `git pull` mit neuen
 Dateien `xcodegen generate` noch einmal ausführen. Die Systemsprechtaste
 (Push-to-Talk-Framework) ist aus; eingeschaltet wird sie mit
 `MUMBLE_PUSH_TO_TALK=YES xcodegen generate`, was eine Capability im
-Developer-Portal voraussetzt (`TESTFLIGHT.md`, Abschnitt 7). (Seit Meilenstein 4
+Developer-Portal voraussetzt (`TESTFLIGHT.de.md`, Abschnitt 7). (Seit Meilenstein 4
 heißen Projekt und Ordner `Mumble` statt `MumbleTest`; das alte
 `MumbleTest.xcodeproj` kann gelöscht werden.)
 
@@ -92,8 +94,8 @@ heißen Projekt und Ordner `Mumble` statt `MumbleTest`; das alte
 ### Senden (Meilenstein 3)
 
 Beim ersten Verbinden fragt iOS nach dem Mikrofon: erlauben. Unten
-erscheint die Sendeleiste. Im Protokoll stehen „Aufnahme gestartet“ und
-das Mikrofonformat.
+erscheint die Sendeleiste. Im Protokoll stehen „Recording started“ und
+das Mikrofonformat (das Protokoll ist englisch).
 
 1. **Sprechtaste (PTT):** Großen Knopf halten und sprechen. Er wird rot,
    der eigene Name bekommt das Wellensymbol, der Desktop-Client hört
@@ -114,10 +116,10 @@ das Mikrofonformat.
    stumm ein und hört nichts. „Taub aus“ stellt den vorherigen Zustand her.
 7. **Bluetooth und Wechsel:** Mit AirPods/Headset sprechen; während des
    Sprechens Kopfhörer ab- und anstecken. Im Protokoll erscheinen
-   „Audioweg …“ und „Audio-Engine neu aufgebaut“; danach geht Senden und
+   „Audio route …“ und „Audio engine rebuilt“; danach geht Senden und
    Hören weiter.
 8. **Unterbrechung:** Während der Verbindung anrufen lassen oder Siri
-   starten. Danach sollte „Audio nach Unterbrechung fortgesetzt“ im
+   starten. Danach sollte „Audio resumed after interruption“ im
    Protokoll stehen und alles wieder gehen.
 9. **Verzögerung:** Desktop-Client im selben Raum, kurz ins iPhone
    klatschen und Desktop-Ausgabe zusammen aufnehmen; Abstand der beiden
@@ -187,8 +189,8 @@ eingegebenen Server als Eintrag.
 ### Meilenstein 5: Hintergrund, Wiederverbinden, Tasten
 
 Für alle Punkte das Protokoll offen halten bzw. danach teilen; dort stehen
-„Netz: …“, „Getrennt: …“, „Neuer Versuch in … s“, „Verbinde neu
-(Versuch n)“ und „Wieder verbunden“. Gegenstelle ist wieder der
+„Network: …“, „Disconnected: …“, „New attempt in … s“, „Reconnecting
+(attempt n)“ und „Reconnected“. Gegenstelle ist wieder der
 Desktop-Client.
 
 1. **30 Minuten gesperrt:** Verbinden, Bildschirm sperren, iPhone liegen
@@ -197,9 +199,9 @@ Desktop-Client.
    Akkuverbrauch in *Einstellungen > Batterie* notieren.
 2. **WLAN → Mobilfunk:** Verbunden im WLAN, Bildschirm gesperrt, dann das
    WLAN verlassen oder am Router abschalten (das WLAN-Symbol im
-   Kontrollzentrum trennt nur, das genügt auch). Erwartung: „Netz:
-   Mobilfunk“, „Netzwechsel, verbinde neu“ und nach wenigen Sekunden
-   „Wieder verbunden“; im Desktop-Client verschwindet der Benutzer kurz und
+   Kontrollzentrum trennt nur, das genügt auch). Erwartung im Protokoll:
+   „Network: Mobilfunk“, „Network change, reconnecting“ und nach wenigen
+   Sekunden „Reconnected“; im Desktop-Client verschwindet der Benutzer kurz und
    kommt in denselben Kanal zurück. Ein vorher in der App gesetztes
    „Stumm“ oder „Taub“ bleibt erhalten.
 3. **Mobilfunk → WLAN:** Zurück ins WLAN: Die App wechselt von selbst auf
@@ -216,8 +218,8 @@ Desktop-Client.
    Passwort. Ein Tippfehler in der Adresse meldet sofort einen Fehler statt
    endlos zu probieren.
 7. **Anruf:** Während der Verbindung anrufen lassen, annehmen, nach einer
-   Minute auflegen. Danach geht Hören und Senden wieder („Audio nach
-   Unterbrechung fortgesetzt“, ggf. „Wieder verbunden“). Bleibt „Audio
+   Minute auflegen. Danach geht Hören und Senden wieder (im Protokoll
+   „Audio resumed after interruption“, ggf. „Reconnected“). Bleibt „Audio
    angehalten“ stehen, App öffnen oder „Fortsetzen“ tippen und melden, ob
    das nötig war. Dasselbe mit Siri und mit einer Sprachnachricht in
    einer anderen App.
@@ -232,8 +234,8 @@ Desktop-Client.
    welche Headsets gehen und welche nicht. Lautstärketasten sind bewusst
    nicht belegt.
 10. **Höchstdauer:** Einstellungen > Höchstdauer 30 s, per Headset-Taste
-    senden und warten: Nach 30 s endet Senden von selbst („Senden nach
-    Zeitgrenze beendet“).
+    senden und warten: Nach 30 s endet Senden von selbst (im Protokoll
+    „Transmitting stopped after the time limit“).
 11. **Kurzbefehl:** In der Kurzbefehle-App erscheint unter „Mumble“ die
     Aktion „Sprechen ein/aus“ (und „Senden beenden“). Testen: per Siri
     („Sprechen mit Mumble“), als Aktionstaste (*Einstellungen > Aktionstaste
@@ -242,13 +244,13 @@ Desktop-Client.
 12. **Systemsprechtaste (nur mit Schalter):** Mit
     `MUMBLE_PUSH_TO_TALK=YES` erzeugt und Capability im Portal: Nach dem
     Verbinden zeigt der Sperrbildschirm bzw. die Dynamic Island einen
-    Sprechknopf; Halten sendet. Im Protokoll steht „Systemsprechtaste:
-    Kanal beigetreten“; bei „Beitritt fehlgeschlagen“ die Meldung schicken.
+    Sprechknopf; Halten sendet. Im Protokoll steht „System push-to-talk:
+    channel joined“; bei „joining failed“ die Meldung schicken.
     Prüfen, ob Hören dabei unverändert weiterläuft.
 13. **Release-Build:** *Product > Scheme > Edit Scheme > Run > Build
     Configuration: Release*, starten: Läuft flüssig, App-Icon ist der
     Funkmast. Danach wieder auf Debug stellen. Der Upload nach TestFlight
-    steht in `TESTFLIGHT.md`.
+    steht in `TESTFLIGHT.de.md`.
 
 ## 6. Fehler und Protokolle zurückmelden
 
