@@ -45,6 +45,27 @@ let package = Package(
             dependencies: ["MumbleProtocol", "MumbleProto"],
             resources: [.process("Resources")]
         ),
+        // libopus (BSD 3-Clause), unmodified sources from the release in
+        // Sources/COpus/opus, public headers in Sources/COpus/include.
+        // Floating-point build without SIMD-specific code and without DNN extensions.
+        .target(
+            name: "COpus",
+            cSettings: [
+                .headerSearchPath("opus"),
+                .headerSearchPath("opus/celt"),
+                .headerSearchPath("opus/silk"),
+                .headerSearchPath("opus/silk/float"),
+                .headerSearchPath("opus/src"),
+                .define("OPUS_BUILD"),
+                .define("VAR_ARRAYS"),
+                .define("HAVE_LRINTF", to: "1"),
+                .define("HAVE_LRINT", to: "1"),
+                .define("PACKAGE_VERSION", to: "\"1.6.1\""),
+                // Debug is deliberately unoptimized; suppress the libopus warning
+                // about it. Release (archive) builds optimized.
+                .define("OPUS_WILL_BE_SLOW", .when(configuration: .debug)),
+            ]
+        ),
         // OCB2-AES128 (CryptState) for the voice channel.
         .target(
             name: "MumbleCrypto",
