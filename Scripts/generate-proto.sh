@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Erzeugt Sources/MumbleProto/*.pb.swift aus Proto/*.proto.
-# Voraussetzung: protoc im PATH. protoc-gen-swift wird aus der
-# swift-protobuf-Abhängigkeit dieses Pakets gebaut.
+# Generates Sources/MumbleProto/*.pb.swift from Proto/*.proto.
+# Requirement: protoc in PATH. protoc-gen-swift is built from this
+# package's swift-protobuf dependency.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -15,4 +15,4 @@ protoc \
   --proto_path=Proto \
   Proto/Mumble.proto Proto/MumbleUDP.proto
 
-echo "Erzeugt: $(ls Sources/MumbleProto/*.pb.swift | tr '\n' ' ')"
+echo "Generated: $(ls Sources/MumbleProto/*.pb.swift | tr '\n' ' ')"

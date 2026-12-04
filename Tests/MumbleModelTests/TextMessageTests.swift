@@ -19,7 +19,7 @@ struct TextMessageTests {
         #expect(F.plainText(fromHTML: "<p>Absatz 1</p><p>Absatz 2</p>") == "Absatz 1\nAbsatz 2")
         #expect(F.plainText(fromHTML: "a&lt;b&gt;c &quot;d&quot; &#39;e&#39; &#x263A; &uuml;") == "a<b>c \"d\" 'e' ☺ ü")
         #expect(F.plainText(fromHTML: "<span>Text  mit\n\n  viel   Leerraum</span>") == "Text mit viel Leerraum")
-        #expect(F.plainText(fromHTML: "<b>fett</b> und <i>kursiv</i>") == "fett und kursiv")
+        #expect(F.plainText(fromHTML: "<b>bold</b> and <i>italic</i>") == "bold and italic")
     }
 
     @Test func richTextDocumentFromQt() {
@@ -51,7 +51,7 @@ struct TextMessageTests {
     @Test func plainTextToHTML() {
         #expect(F.html(fromPlainText: "a < b & c > \"d\"") == "a &lt; b &amp; c &gt; &quot;d&quot;")
         #expect(F.html(fromPlainText: "Zeile 1\nZeile 2\n") == "Zeile 1<br />Zeile 2")
-        let text = "Umlaute äöü <&>\nzweite Zeile"
+        let text = "Umlaute äöü <&>\nsecond line"
         #expect(F.plainText(fromHTML: F.html(fromPlainText: text)) == text)
     }
 

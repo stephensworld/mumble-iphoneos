@@ -1,12 +1,12 @@
-# Protokolldefinitionen
+# Protocol definitions
 
-`Mumble.proto` und `MumbleUDP.proto` stammen unverändert aus
-<https://github.com/mumble-voip/mumble> (`src/`, Branch `master`,
-Commit `0d30a6da86c4b2ffd42db13bba62abbed0618ff6`).
+`Mumble.proto` and `MumbleUDP.proto` are taken unchanged from
+<https://github.com/mumble-voip/mumble> (`src/`, branch `master`,
+commit `0d30a6da86c4b2ffd42db13bba62abbed0618ff6`).
 
-Copyright (C) The Mumble Developers, BSD 3-Clause; Lizenztext in
+Copyright (C) The Mumble Developers, BSD 3-Clause; license text in
 `LICENSE.mumble`.
 
-Der daraus erzeugte Swift-Code liegt eingecheckt in
-`Sources/MumbleProto/`. Neu erzeugen mit `Scripts/generate-proto.sh`
-(benötigt `protoc`).
+The Swift code generated from them is checked in under
+`Sources/MumbleProto/`. Regenerate it with `Scripts/generate-proto.sh`
+(requires `protoc`).

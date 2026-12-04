@@ -1,8 +1,8 @@
 /* Copyright (C) 2026 Stephan Eichmeier, DL4STE
  * SPDX-License-Identifier: BSD-3-Clause
  *
- * Nicht-variadische Hüllen für opus_encoder_ctl/opus_decoder_ctl, die Swift
- * nicht direkt aufrufen kann. Rückgabe: OPUS_OK oder Opus-Fehlercode.
+ * Non-variadic wrappers for opus_encoder_ctl/opus_decoder_ctl, which Swift
+ * cannot call directly. Return value: OPUS_OK or an Opus error code.
  */
 #ifndef COPUS_SHIM_H
 #define COPUS_SHIM_H

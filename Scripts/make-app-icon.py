@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-# Erzeugt das Platzhalter-Icon der App (Funkmast mit Wellen, ohne Logo)
-# als App/Mumble/Assets.xcassets/AppIcon.appiconset/AppIcon.png.
-# Voraussetzung: Python 3 mit Pillow (pip install pillow).
+# Generates the app's placeholder icon (radio mast with waves, no logo)
+# as App/Mumble/Assets.xcassets/AppIcon.appiconset/AppIcon.png.
+# Requirement: Python 3 with Pillow (pip install pillow).
 import sys
 from pathlib import Path
 from PIL import Image, ImageDraw
@@ -15,16 +15,16 @@ for y in range(S):
 white = (255, 255, 255)
 cx, cy = S // 2, int(S * 0.42)
 w = int(S * 0.035)
-# Wellen links und rechts (je drei Bögen)
+# Waves left and right (three arcs each)
 for i, r in enumerate([0.12, 0.21, 0.30]):
     R = int(S * r)
     box = [cx - R, cy - R, cx + R, cy + R]
     d.arc(box, start=135 + 8, end=225 - 8, fill=white, width=w)
     d.arc(box, start=-45 + 8, end=45 - 8, fill=white, width=w)
-# Strahler
+# Radiator
 er = int(S * 0.055)
 d.ellipse([cx - er, cy - er, cx + er, cy + er], fill=white)
-# Mast als schlankes Dreieck mit Querstreben
+# Mast as a slim triangle with cross braces
 base_y = int(S * 0.86)
 half = int(S * 0.13)
 mw = int(S * 0.03)
