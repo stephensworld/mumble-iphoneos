@@ -110,7 +110,9 @@ struct ServerListView: View {
             }
         }
         .onAppear(perform: migrateTestAppEntry)
-        .onChange(of: model.incomingLink) {
+        // initial: Beim Kaltstart über einen Link ist er schon gesetzt,
+        // bevor die Liste erscheint.
+        .onChange(of: model.incomingLink, initial: true) {
             if let link = model.incomingLink {
                 editing = .new(ServerFavorite(url: link))
                 model.incomingLink = nil
