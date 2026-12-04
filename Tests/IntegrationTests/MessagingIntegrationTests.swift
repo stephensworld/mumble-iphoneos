@@ -6,7 +6,7 @@ import Foundation
 import MumbleKit
 import Testing
 
-@Suite("Textnachrichten, Ping und Zertifikat gegen lokalen mumble-server", .serialized,
+@Suite("Text messages, ping and certificate against a local mumble-server", .serialized,
        .enabled(if: LocalMumbleServer.isAvailable), .timeLimit(LocalMumbleServer.testTimeLimit))
 struct MessagingIntegrationTests {
     private func makeClient(server: LocalMumbleServer, name: String,
@@ -19,7 +19,7 @@ struct MessagingIntegrationTests {
         )
     }
 
-    /// Wartet auf die erste Textnachricht im Ereignisstrom.
+    /// Waits for the first text message in the event stream.
     private func nextTextMessage(_ events: AsyncStream<ServerEvent>, timeout: Duration = .seconds(3)) async -> ReceivedTextMessage? {
         let reader = Task { () -> ReceivedTextMessage? in
             for await event in events {
@@ -51,7 +51,7 @@ struct MessagingIntegrationTests {
         let bobSession = try #require(await bob.session.state.ownSession)
         let bobEvents = await bob.session.events()
 
-        // Kanalnachricht an den gemeinsamen Wurzelkanal.
+        // Channel message to the shared root channel.
         let sent = try await alice.sendTextMessage("73 & <gute> Nacht\nzweite Zeile", to: .channel(Channel.rootID))
         #expect(sent.isOwn)
         let channelMessage = try #require(await nextTextMessage(bobEvents))
@@ -62,17 +62,17 @@ struct MessagingIntegrationTests {
         #expect(chat.text == "73 & <gute> Nacht\nzweite Zeile")
         #expect(chat.kind == .channel(Channel.rootID))
 
-        // Private Nachricht.
-        try await alice.sendTextMessage("nur für dich", to: .users([bobSession]))
+        // Private message.
+        try await alice.sendTextMessage("just for you", to: .users([bobSession]))
         let privateMessage = try #require(await nextTextMessage(bobEvents))
         #expect(privateMessage.targetSessions == [bobSession])
         #expect(ChatMessage(received: privateMessage, state: await bob.session.state).kind == .privateMessage(peer: aliceSession))
 
-        // Antwort in die Gegenrichtung.
+        // Reply in the opposite direction.
         let aliceEvents = await alice.session.events()
-        try await bob.sendTextMessage("danke", to: .users([aliceSession]))
+        try await bob.sendTextMessage("thanks", to: .users([aliceSession]))
         let reply = try #require(await nextTextMessage(aliceEvents))
-        #expect(TextMessageFormatter.plainText(fromHTML: reply.message) == "danke")
+        #expect(TextMessageFormatter.plainText(fromHTML: reply.message) == "thanks")
 
         await alice.disconnect()
         await bob.disconnect()
@@ -103,7 +103,7 @@ struct MessagingIntegrationTests {
         defer { server.stop() }
         try await server.waitUntilReady()
 
-        // Erzeugtes Zertifikat als PEM für openssl s_client.
+        // Generated certificate as PEM for openssl s_client.
         let material = try ClientIdentityMaterial.generate(commonName: "DL4STE")
         let directory = server.directory
         let certificatePath = directory.appendingPathComponent("client-cert.pem").path
@@ -127,14 +127,14 @@ struct MessagingIntegrationTests {
         let registeredID = try #require(await first.session.state.ownUser?.userID)
         await first.disconnect()
 
-        // Neue Verbindung mit demselben Zertifikat: als registriert erkannt.
+        // New connection with the same certificate: recognized as registered.
         let second = makeClient(server: server, name: "DL4STE", identity: identity)
         try await second.connect()
         try await second.waitUntilSynchronized()
         #expect(await second.session.state.ownUser?.userID == registeredID)
         await second.disconnect()
 
-        // Ohne Zertifikat ist der Name vergeben.
+        // Without a certificate the name is taken.
         let stranger = makeClient(server: server, name: "DL4STE")
         try await stranger.connect()
         await #expect(throws: ClientError.self) { try await stranger.waitUntilSynchronized() }

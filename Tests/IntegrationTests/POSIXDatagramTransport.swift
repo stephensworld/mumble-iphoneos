@@ -6,8 +6,8 @@ import Foundation
 import Glibc
 import MumbleKit
 
-/// UDP über BSD-Sockets für Integrationstests unter Linux. Ein eigener
-/// Thread liest mit kurzem Timeout, damit `close()` ihn beenden kann.
+/// UDP over BSD sockets for integration tests on Linux. A dedicated
+/// thread reads with a short timeout so that `close()` can end it.
 final class POSIXDatagramTransport: DatagramTransport, @unchecked Sendable {
     let incoming: AsyncStream<[UInt8]>
     private let continuation: AsyncStream<[UInt8]>.Continuation
@@ -17,7 +17,7 @@ final class POSIXDatagramTransport: DatagramTransport, @unchecked Sendable {
     private var socketFD: Int32 = -1
     private var closed = false
     private var dropping = false
-    /// Verwirft eingehende Datagramme (gesperrter UDP-Weg).
+    /// Discards incoming datagrams (blocked UDP path).
     var dropIncoming: Bool {
         get { lock.withLock { dropping } }
         set { lock.withLock { dropping = newValue } }

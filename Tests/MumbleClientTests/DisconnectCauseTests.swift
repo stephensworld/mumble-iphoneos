@@ -9,7 +9,7 @@ import MumbleTransport
 import Testing
 @testable import MumbleClient
 
-@Suite("Trennungsgrund und Ping-Zeitlimit")
+@Suite("Disconnect cause and ping timeout")
 struct DisconnectCauseTests {
     private func synchronize(_ transport: InMemoryTransport) async throws {
         var own = MumbleProto_UserState()
@@ -40,12 +40,12 @@ struct DisconnectCauseTests {
         }
         #expect(await client.disconnectCause == .pingTimeout)
         guard case .disconnected(let reason) = await client.connectionState else {
-            Issue.record("nicht getrennt"); return
+            Issue.record("not disconnected"); return
         }
         #expect(reason?.contains("Zeitüberschreitung") == true)
         #expect(await transport.isClosed)
         await client.disconnect()
-        // Eigenes Trennen danach ändert den Grund nicht mehr.
+        // Disconnecting ourselves afterwards no longer changes the reason.
         #expect(await client.disconnectCause == .pingTimeout)
     }
 
@@ -57,7 +57,7 @@ struct DisconnectCauseTests {
         try await client.connect()
         try await synchronize(transport)
         try await client.waitUntilSynchronized()
-        // Der Server antwortet regelmäßig (hier: Pings ohne Inhalt).
+        // The server responds regularly (here: pings without content).
         for _ in 0..<12 {
             await transport.deliver(try ControlMessage.ping(MumbleProto_Ping()).encoded())
             try await Task.sleep(for: .milliseconds(50))
@@ -75,12 +75,12 @@ struct DisconnectCauseTests {
         try await client.connect()
         var reject = MumbleProto_Reject()
         reject.type = .wrongUserPw
-        reject.reason = "Falsches Passwort"
+        reject.reason = "Wrong password"
         await transport.deliver(try ControlMessage.reject(reject).encoded())
-        await #expect(throws: ClientError.disconnected("Falsches Passwort")) {
+        await #expect(throws: ClientError.disconnected("Wrong password")) {
             try await client.waitUntilSynchronized()
         }
-        #expect(await client.disconnectCause == .rejected(.wrongUserPw, reason: "Falsches Passwort"))
+        #expect(await client.disconnectCause == .rejected(.wrongUserPw, reason: "Wrong password"))
         #expect(await client.disconnectCause?.allowsReconnect == false)
         await client.disconnect()
 
@@ -92,13 +92,13 @@ struct DisconnectCauseTests {
         try await kicked.waitUntilSynchronized()
         var remove = MumbleProto_UserRemove()
         remove.session = 1
-        remove.reason = "Ruhe"
+        remove.reason = "Quiet"
         await second.deliver(try ControlMessage.userRemove(remove).encoded())
         let deadline = ContinuousClock.now + .seconds(2)
         while await kicked.disconnectCause == nil, ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(10))
         }
-        #expect(await kicked.disconnectCause == .removed(reason: "Ruhe", banned: false))
+        #expect(await kicked.disconnectCause == .removed(reason: "Quiet", banned: false))
         await kicked.disconnect()
     }
 
@@ -121,10 +121,10 @@ struct DisconnectCauseTests {
     }
 
     @Test func failedConnectIsRecorded() async throws {
-        let client = MumbleClient(controlTransport: InMemoryTransport(failConnectWith: TransportError.connectionFailed("weg")),
+        let client = MumbleClient(controlTransport: InMemoryTransport(failConnectWith: TransportError.connectionFailed("gone")),
                                   datagramTransport: nil, configuration: ClientConfiguration(username: "DL4STE"))
-        await #expect(throws: TransportError.connectionFailed("weg")) { try await client.connect() }
-        #expect(await client.disconnectCause == .connectFailed(String(describing: TransportError.connectionFailed("weg"))))
+        await #expect(throws: TransportError.connectionFailed("gone")) { try await client.connect() }
+        #expect(await client.disconnectCause == .connectFailed(String(describing: TransportError.connectionFailed("gone"))))
         #expect(DisconnectCause(connectError: TransportError.serverCertificateRejected(fingerprint: "AB"))
                 == .certificateRejected)
     }

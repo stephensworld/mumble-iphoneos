@@ -5,19 +5,19 @@
 import Foundation
 import Testing
 
-/// Startet einen `mumble-server` (Ubuntu-Paket) mit eigener Datenbank in
-/// einem temporären Verzeichnis.
+/// Starts a `mumble-server` (Ubuntu package) with its own database in a
+/// temporary directory.
 ///
-/// Der Prozess wird in jedem Fall beendet: über `stop()` (per `defer` in
-/// den Tests), spätestens beim Freigeben des Objekts und, falls ein Test
-/// hängen bleibt und das Testprogramm endet, über einen `atexit`-Handler.
+/// The process is terminated in any case: via `stop()` (with `defer` in
+/// the tests), at the latest when the object is released and, if a test
+/// hangs and the test program ends, via an `atexit` handler.
 final class LocalMumbleServer: @unchecked Sendable {
     static let binary = "/usr/bin/mumble-server"
     static var isAvailable: Bool {
         FileManager.default.isExecutableFile(atPath: binary)
             && FileManager.default.isExecutableFile(atPath: "/usr/bin/openssl")
     }
-    /// Zeitlimit je Test der Integrations-Suiten.
+    /// Time limit per test of the integration suites.
     static let testTimeLimit = TimeLimitTrait.Duration.minutes(2)
 
     let port: UInt16
@@ -51,7 +51,7 @@ final class LocalMumbleServer: @unchecked Sendable {
         let iniURL = directory.appendingPathComponent("server.ini")
         try ini.write(to: iniURL, atomically: true, encoding: .utf8)
 
-        // Superuser-Passwort setzen (Prozess beendet sich danach).
+        // Set the superuser password (the process exits afterwards).
         let setup = Process()
         setup.executableURL = URL(fileURLWithPath: Self.binary)
         setup.arguments = ["-ini", iniURL.path, "-supw", superUserPassword]
@@ -69,7 +69,7 @@ final class LocalMumbleServer: @unchecked Sendable {
         }
 
         process.executableURL = URL(fileURLWithPath: Self.binary)
-        // Im Vordergrund schreibt der Server sein Protokoll nach stdout/stderr.
+        // In the foreground the server writes its log to stdout/stderr.
         let logURL = directory.appendingPathComponent("server.log")
         _ = FileManager.default.createFile(atPath: logURL.path, contents: nil)
         let log = try FileHandle(forWritingTo: logURL)
@@ -82,10 +82,10 @@ final class LocalMumbleServer: @unchecked Sendable {
 
     deinit { stop() }
 
-    /// Zufälliger freier Port (TCP und UDP) unterhalb des Bereichs, aus dem
-    /// Linux kurzlebige Client-Ports vergibt (32768–60999). Sonst kann ein
-    /// gerade offener Client-Socket eines parallel laufenden Tests den Port
-    /// belegen und der Server startet nicht.
+    /// Random free port (TCP and UDP) below the range from which Linux
+    /// assigns ephemeral client ports (32768–60999). Otherwise a client
+    /// socket of a test running in parallel that is just open could occupy
+    /// the port, and the server does not start.
     private static func freePort() -> UInt16 {
         for _ in 0..<50 {
             let port = UInt16.random(in: 20000...32000)
@@ -111,7 +111,7 @@ final class LocalMumbleServer: @unchecked Sendable {
         }
     }
 
-    /// Wartet, bis der Server Verbindungen annimmt.
+    /// Waits until the server accepts connections.
     func waitUntilReady(timeout: Duration = .seconds(10)) async throws {
         let deadline = ContinuousClock.now + timeout
         while ContinuousClock.now < deadline {
@@ -121,19 +121,19 @@ final class LocalMumbleServer: @unchecked Sendable {
             try await Task.sleep(for: .milliseconds(100))
         }
         let log = (try? String(contentsOf: directory.appendingPathComponent("server.log"), encoding: .utf8)) ?? ""
-        Issue.record("mumble-server auf Port \(port) nicht bereit (läuft: \(process.isRunning)):\n\(log.suffix(2000))")
+        Issue.record("mumble-server on port \(port) not ready (running: \(process.isRunning)):\n\(log.suffix(2000))")
         throw CancellationError()
     }
 
-    /// Beendet den Server und räumt auf; mehrfacher Aufruf schadet nicht.
+    /// Stops the server and cleans up; calling it more than once does no harm.
     func stop() {
         lock.lock()
         defer { lock.unlock() }
         guard !stopped else { return }
         stopped = true
         if process.isRunning {
-            // SIGKILL statt terminate(): SIGTERM kann in der geerbten
-            // Signalmaske blockiert sein.
+            // SIGKILL instead of terminate(): SIGTERM may be blocked in the
+            // inherited signal mask.
             kill(process.processIdentifier, SIGKILL)
             process.waitUntilExit()
         }
@@ -142,8 +142,8 @@ final class LocalMumbleServer: @unchecked Sendable {
     }
 }
 
-/// Laufende Serverprozesse, die beim Ende des Testprogramms noch beendet
-/// werden müssen (etwa nach einer Zeitüberschreitung).
+/// Running server processes that still have to be terminated when the
+/// test program ends (e.g. after a timeout).
 private enum ProcessRegistry {
     private static let lock = NSLock()
     nonisolated(unsafe) private static var pids: Set<pid_t> = []

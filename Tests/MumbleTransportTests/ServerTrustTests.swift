@@ -5,7 +5,7 @@ import Foundation
 import Testing
 import MumbleTransport
 
-/// Merkt sich die Aufrufe der Rückfrage.
+/// Records the calls of the prompt.
 private actor AskRecorder {
     private(set) var calls: [(fingerprint: String?, previous: String?)] = []
     let answer: Bool
@@ -26,9 +26,9 @@ private final class FreshDefaults: @unchecked Sendable {
     deinit { defaults.removePersistentDomain(forName: name) }
 }
 
-@Suite("Serverzertifikat: Fingerabdruck und Vertrauensrichtlinie")
+@Suite("Server certificate: fingerprint and trust policy")
 struct ServerTrustTests {
-    // „abc“ mit den bekannten Testvektoren aus FIPS 180.
+    // "abc" with the known test vectors from FIPS 180.
     let der = Data("abc".utf8)
     let sha1 = "A9:99:3E:36:47:06:81:6A:BA:3E:25:71:78:50:C2:6C:9C:D0:D8:9D"
     let sha256 = "BA:78:16:BF:8F:01:CF:EA:41:41:40:DE:5D:AE:22:23:B0:03:61:A3:96:17:7A:9C:B4:10:FF:61:F2:00:15:AD"
@@ -84,18 +84,18 @@ struct ServerTrustTests {
         let accept = AskRecorder(answer: true)
         let policy = ServerTrustPolicy.trustOnFirstUse(store: store) { await accept.ask($0, $1) }
 
-        // Erster Kontakt: Rückfrage, Zustimmung wird gespeichert.
+        // First contact: prompt, the approval is stored.
         #expect(await policy.evaluate(chain()))
         #expect(store.fingerprint(host: "STWO.biz", port: 8085) == sha256)
-        // Zweiter Kontakt: ohne Rückfrage.
+        // Second contact: without a prompt.
         #expect(await policy.evaluate(chain()))
         #expect(await accept.calls.count == 1)
-        // Anderer Port: eigene Entscheidung.
+        // Different port: separate decision.
         #expect(await policy.evaluate(chain(port: 64738)))
         #expect(await accept.calls.count == 2)
 
-        // Geändertes Zertifikat: Rückfrage mit dem alten Fingerabdruck;
-        // Ablehnung lässt den alten Eintrag stehen.
+        // Changed certificate: prompt with the old fingerprint;
+        // rejecting leaves the old entry in place.
         let reject = AskRecorder(answer: false)
         let strict = ServerTrustPolicy.trustOnFirstUse(store: store) { await reject.ask($0, $1) }
         let other = Data("andere".utf8)
@@ -104,7 +104,7 @@ struct ServerTrustTests {
         #expect(await reject.calls.first?.fingerprint == CertificateFingerprint.sha256(other))
         #expect(store.fingerprint(host: "stwo.biz", port: 8085) == sha256)
 
-        // Wird über einen zweiten Zugriff auf dieselben Defaults gelesen.
+        // Read through a second access to the same defaults.
         #expect(UserDefaultsCertificateStore(defaults: fresh.defaults).fingerprint(host: "stwo.biz", port: 8085) == sha256)
         store.setFingerprint(nil, host: "stwo.biz", port: 8085)
         #expect(store.fingerprint(host: "stwo.biz", port: 8085) == nil)

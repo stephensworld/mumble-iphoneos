@@ -3,10 +3,10 @@
 
 import Foundation
 
-/// Ruft das Kommandozeilenwerkzeug `openssl` als Gegenprobe auf. Gesucht wird
-/// in `OPENSSL_BIN`, den üblichen Homebrew-Pfaden und `PATH`; nur OpenSSL 3
-/// zählt (das LibreSSL von macOS kann die PKCS#12-Varianten nicht). Fehlt es,
-/// werden die Gegenproben übersprungen.
+/// Calls the command line tool `openssl` as a cross-check. It is searched for
+/// in `OPENSSL_BIN`, the usual Homebrew paths and `PATH`; only OpenSSL 3
+/// counts (the LibreSSL of macOS cannot handle the PKCS#12 variants). If it
+/// is missing, the cross-checks are skipped.
 enum OpenSSL {
     static let path: String? = locate()
     static var isAvailable: Bool { path != nil }
@@ -47,8 +47,8 @@ enum OpenSSL {
         let output: String
     }
 
-    /// Führt `openssl` in einem temporären Verzeichnis aus; `files` werden
-    /// vorher dort abgelegt, die Datei `out` danach zurückgegeben.
+    /// Runs `openssl` in a temporary directory; `files` are placed there
+    /// beforehand, and the file `out` is returned afterwards.
     static func run(_ arguments: [String], files: [String: Data] = [:]) throws -> (Result, Data?) {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("openssl-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)

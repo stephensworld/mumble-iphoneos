@@ -5,7 +5,7 @@ import MumbleProto
 import Testing
 @testable import MumbleProtocol
 
-@Suite("Control-Nachrichten")
+@Suite("Control messages")
 struct ControlMessageTests {
     @Test func allTypesHaveConsecutiveIDs() {
         #expect(MessageType.allCases.count == 27)
@@ -18,8 +18,8 @@ struct ControlMessageTests {
 
     @Test(arguments: MessageType.allCases)
     func emptyMessageOfEveryTypeDecodes(type: MessageType) throws {
-        // Leere Nutzlast ist für jeden Typ gültiges Protobuf (Pflichtfelder
-        // werden beim Lesen nicht erzwungen).
+        // An empty payload is valid protobuf for every type (required fields
+        // are not enforced when reading).
         let message = try ControlMessage(frame: ControlFrame(type: type, payload: []))
         #expect(message.type == type)
     }
@@ -36,7 +36,7 @@ struct ControlMessageTests {
         var decoder = ControlFrameDecoder()
         let frames = try decoder.feed(wire)
         guard case .userState(let decoded) = try ControlMessage(frame: frames[0]) else {
-            Issue.record("falscher Typ"); return
+            Issue.record("wrong type"); return
         }
         #expect(decoded == state)
     }
@@ -46,7 +46,7 @@ struct ControlMessageTests {
         let frame = try ControlMessage.udpTunnel(packet).frame()
         #expect(frame == ControlFrame(type: .udpTunnel, payload: packet))
         guard case .udpTunnel(let back) = try ControlMessage(frame: frame) else {
-            Issue.record("falscher Typ"); return
+            Issue.record("wrong type"); return
         }
         #expect(back == packet)
     }
@@ -55,7 +55,7 @@ struct ControlMessageTests {
         let frame = ControlFrame(rawType: 4711, payload: [1, 2, 3])
         let message = try ControlMessage(frame: frame)
         guard case .unknown(let raw, let payload) = message else {
-            Issue.record("erwartet .unknown"); return
+            Issue.record("expected .unknown"); return
         }
         #expect(raw == 4711 && payload == [1, 2, 3])
         #expect(message.type == nil)
@@ -63,13 +63,13 @@ struct ControlMessageTests {
     }
 
     @Test func malformedPayloadThrows() {
-        // Feld 1 als Varint angekündigt, aber Daten fehlen.
+        // Field 1 announced as varint, but the data is missing.
         let frame = ControlFrame(type: .userState, payload: [0x08])
         #expect(throws: ControlMessageError.self) { try ControlMessage(frame: frame) }
     }
 
     @Test func missingRequiredFieldFailsOnSend() {
-        // ChannelRemove.channel_id ist Pflichtfeld (proto2).
+        // ChannelRemove.channel_id is a required field (proto2).
         #expect(throws: ControlMessageError.self) {
             try ControlMessage.channelRemove(MumbleProto_ChannelRemove()).frame()
         }

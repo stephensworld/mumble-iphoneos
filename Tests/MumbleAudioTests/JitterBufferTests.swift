@@ -9,8 +9,8 @@ private func entry(_ frame: UInt64, units: Int = 2, terminator: Bool = false) ->
                        isTerminator: terminator)
 }
 
-/// Zieht `count` Einheiten; ein Paket mit 2 Einheiten deckt zwei Abrufe ab,
-/// wie im Takt des `VoiceReceiver`.
+/// Pulls `count` units; a packet with 2 units covers two calls,
+/// as with the clock of `VoiceReceiver`.
 private func play(_ buffer: inout JitterBuffer, units count: Int) -> [JitterBuffer.Output] {
     var outputs: [JitterBuffer.Output] = []
     var ahead = 0
@@ -29,10 +29,10 @@ private func play(_ buffer: inout JitterBuffer, units count: Int) -> [JitterBuff
     return outputs
 }
 
-@Suite("Jitterpuffer")
+@Suite("Jitter buffer")
 struct JitterBufferTests {
     @Test func waitsForTargetThenPlaysInOrder() {
-        var buffer = JitterBuffer()   // Ziel 4 Einheiten = zwei 20-ms-Pakete
+        var buffer = JitterBuffer()   // target 4 units = two 20 ms packets
         buffer.insert(entry(10))
         #expect(buffer.pull() == .silence)
         buffer.insert(entry(12))
@@ -54,7 +54,7 @@ struct JitterBufferTests {
     @Test func gapIsConcealedUnitByUnit() {
         var buffer = JitterBuffer()
         buffer.insert(entry(0))
-        buffer.insert(entry(4))       // 2 fehlt
+        buffer.insert(entry(4))       // 2 is missing
         #expect(buffer.pull() == .packet(entry(0)))
         #expect(buffer.pull() == .lost)
         #expect(buffer.pull() == .lost)
@@ -69,7 +69,7 @@ struct JitterBufferTests {
         _ = buffer.pull()
         _ = buffer.pull()
         _ = buffer.pull()
-        _ = buffer.pull()             // 4 gespielt, nächstes ist 6
+        _ = buffer.pull()             // 4 played, next is 6
         buffer.insert(entry(2))
         #expect(buffer.statistics.late == 1)
         #expect(buffer.isEmpty)
@@ -97,12 +97,12 @@ struct JitterBufferTests {
         buffer.insert(entry(2, terminator: true))
         #expect(play(&buffer, units: 4) == [.packet(entry(0)), .packet(entry(2, terminator: true))])
         #expect(!buffer.isPlaying)
-        // Nachzügler der beendeten Übertragung (etwa doppelt über UDP und Tunnel).
+        // Straggler of the ended transmission (e.g. duplicated over UDP and tunnel).
         buffer.insert(entry(0))
         buffer.insert(entry(2))
         #expect(buffer.isEmpty)
         #expect(buffer.statistics.late == 2)
-        // Die nächste Übertragung beginnt ohne Verschleierung.
+        // The next transmission starts without concealment.
         for frame in stride(from: UInt64(10), through: 16, by: 2) { buffer.insert(entry(frame)) }
         let outputs = play(&buffer, units: 8)
         #expect(outputs.first == .packet(entry(10)))
@@ -117,7 +117,7 @@ struct JitterBufferTests {
         buffer.insert(entry(6, terminator: true))
         #expect(buffer.pull() == .packet(entry(6, terminator: true)))
         for _ in 0..<11 { #expect(buffer.pull() == .silence) }
-        // Ein Sender, der neu zu zählen beginnt, wird wieder angenommen.
+        // A sender that starts counting anew is accepted again.
         buffer.insert(entry(0, terminator: true))
         #expect(buffer.pull() == .packet(entry(0, terminator: true)))
     }
@@ -139,7 +139,7 @@ struct JitterBufferTests {
         buffer.insert(entry(0))
         let endedNow = buffer.endTransmission()
         #expect(!endedNow)
-        // Mit Endmarke startet die Wiedergabe ohne Vorpufferung.
+        // With an end marker, playback starts without prebuffering.
         #expect(buffer.pull() == .packet(entry(0, terminator: true)))
         #expect(!buffer.isPlaying)
     }
@@ -157,7 +157,7 @@ struct JitterBufferTests {
         #expect(buffer.pull() == .ended)
         #expect(buffer.target == 5)
         #expect(buffer.statistics.underruns == 1)
-        // Neue Pakete werden wieder vorgepuffert.
+        // New packets are prebuffered again.
         buffer.insert(entry(20))
         buffer.insert(entry(22))
         #expect(buffer.pull() == .silence)
@@ -173,7 +173,7 @@ struct JitterBufferTests {
         _ = buffer.pull()
         buffer.insert(entry(5_000))
         #expect(buffer.pull() == .packet(entry(5_000)))
-        // Neu beginnende Zählung (deutlich kleinere Nummer).
+        // Counting starts anew (much smaller number).
         buffer.insert(entry(0))
         buffer.insert(entry(2))
         #expect(buffer.pull() == .packet(entry(0)))
@@ -181,9 +181,9 @@ struct JitterBufferTests {
 
     @Test func excessBacklogIsTrimmed() {
         var buffer = JitterBuffer()
-        for i in 0..<30 { buffer.insert(entry(UInt64(i * 2))) }   // 60 Einheiten
+        for i in 0..<30 { buffer.insert(entry(UInt64(i * 2))) }   // 60 units
         guard case .packet(let first) = buffer.pull() else {
-            Issue.record("kein Paket")
+            Issue.record("no packet")
             return
         }
         #expect(first.frameNumber > 0)
@@ -204,9 +204,9 @@ struct JitterBufferTests {
     }
 
     @Test func steadyStreamWithJitterHasNoLosses() {
-        // 20-ms-Pakete, Ankunft um bis zu 30 ms verschoben, Abruf alle 10 ms.
+        // 20 ms packets, arrival shifted by up to 30 ms, a call every 10 ms.
         var buffer = JitterBuffer()
-        let delays = [0, 3, 1, 2, 0, 3, 3, 0, 1, 2]   // in Einheiten
+        let delays = [0, 3, 1, 2, 0, 3, 3, 0, 1, 2]   // in units
         var arrivals: [(at: Int, frame: UInt64)] = []
         for i in 0..<100 {
             arrivals.append((at: i * 2 + delays[i % delays.count], frame: UInt64(i * 2)))
@@ -231,9 +231,9 @@ struct JitterBufferTests {
         #expect(played == 100)
         #expect(buffer.statistics.late == 0)
     }
-    /// Simuliert 20-ms-Pakete mit Laufzeitschwankung (`jitter`, ms) und
-    /// einen Abruf alle 10 ms, der selbst um `tickDelay` ms zu spät laufen
-    /// kann und dann nachholt (wie der Takt des `VoiceReceiver`).
+    /// Simulates 20 ms packets with delay variation (`jitter`, ms) and a
+    /// call every 10 ms, which itself may run up to `tickDelay` ms late
+    /// and then catches up (like the clock of `VoiceReceiver`).
     private func simulate(_ buffer: inout JitterBuffer, packets: Int,
                           jitter: () -> Int, tickDelay: () -> Int) -> [JitterBuffer.Output] {
         var arrivals: [(at: Int, frame: UInt64, last: Bool)] = (0..<packets).map {
@@ -261,10 +261,10 @@ struct JitterBufferTests {
         return outputs
     }
 
-    /// Echo-Test am echten Server: 5 s mit 20-ms-Paketen, Laufzeit ±10 ms,
-    /// Takt bis 12 ms verspätet, kein Paket verloren. Kein Paket darf als
-    /// verspätet verworfen werden; nach einer kurzen Verschleierung puffert
-    /// der Empfang tiefer, statt immer wieder leerzulaufen.
+    /// Echo test against a real server: 5 s with 20 ms packets, delay ±10 ms,
+    /// clock up to 12 ms late, no packet lost. No packet may be discarded as
+    /// late; after a short concealment, receiving buffers deeper instead of
+    /// running empty again and again.
     @Test(arguments: Array(0..<20))
     func twentyMillisecondPacketsWithJitterAreAllPlayed(run: Int) {
         var buffer = JitterBuffer()
@@ -281,28 +281,28 @@ struct JitterBufferTests {
         #expect(buffer.statistics.concealed <= 3)
     }
 
-    /// Ein einzelnes verspätetes 20-ms-Paket kostet eine Einheit
-    /// Verschleierung, wird aber noch gespielt; die Frame-Nummern bleiben
-    /// danach im Raster der Pakete.
+    /// A single late 20 ms packet costs one unit of concealment but is
+    /// still played; afterwards the frame numbers stay aligned with the
+    /// packets.
     @Test func latePacketAfterUnderrunIsStillPlayed() {
         var buffer = JitterBuffer()
         buffer.insert(entry(0))
         buffer.insert(entry(2))
         #expect(play(&buffer, units: 4) == [.packet(entry(0)), .packet(entry(2))])
-        #expect(buffer.pull() == .lost)          // 4 fehlt noch
-        buffer.insert(entry(4))                  // kommt 10 ms zu spät
+        #expect(buffer.pull() == .lost)          // 4 still missing
+        buffer.insert(entry(4))                  // arrives 10 ms late
         buffer.insert(entry(6))
         #expect(buffer.pull() == .packet(entry(4)))
         #expect(buffer.pull() == .packet(entry(6)))
         #expect(buffer.statistics.late == 0)
         #expect(buffer.statistics.concealed == 1)
-        // Leerlauf zählt als Unterlauf: nächste Übertragung puffert tiefer.
+        // An idle period counts as underrun: the next transmission buffers deeper.
         #expect(buffer.target == 5)
     }
 
-    /// MumbleKit zählt die Auffüllung des letzten Pakets nicht mit: Bei
-    /// 20-ms-Paketen trägt die Endmarke die Nummer des vorigen Pakets plus
-    /// eins. Sie darf weder verworfen noch das Ende verschleiert werden.
+    /// MumbleKit does not count the padding of the last packet: with
+    /// 20 ms packets, the end marker carries the number of the previous
+    /// packet plus one. It must neither be discarded nor the end concealed.
     @Test func overlappingTerminatorFromMumbleKitEndsCleanly() {
         var buffer = JitterBuffer()
         for frame in stride(from: UInt64(100), to: 110, by: 2) { buffer.insert(entry(frame)) }
@@ -321,8 +321,8 @@ struct JitterBufferTests {
         #expect(!buffer.isPlaying)
     }
 
-    /// Kommt die überlappende Endmarke erst, wenn das vorige Paket schon
-    /// gespielt ist, endet die Übertragung ebenfalls sofort.
+    /// If the overlapping end marker only arrives after the previous packet
+    /// has been played, the transmission also ends immediately.
     @Test func lateOverlappingTerminatorEndsImmediately() {
         var buffer = JitterBuffer()
         buffer.insert(entry(0))
@@ -331,9 +331,9 @@ struct JitterBufferTests {
         #expect(buffer.isPlaying)
         let endedAt3 = buffer.insert(entry(3, terminator: true))
         #expect(!endedAt3)
-        // Die Endmarke wurde auf 4 gelegt und wird als Ende gespielt.
+        // The end marker was moved to 4 and is played as the end.
         guard case .packet(let last) = buffer.pull() else {
-            Issue.record("Endmarke nicht gespielt")
+            Issue.record("end marker not played")
             return
         }
         #expect(last.frameNumber == 4 && last.isTerminator)
@@ -343,7 +343,7 @@ struct JitterBufferTests {
         other.insert(entry(0))
         other.insert(entry(2))
         _ = play(&other, units: 5)
-        // Eine Einheit verschleiert, nun liegt die Endmarke ganz zurück.
+        // One unit concealed; now the end marker lies completely behind.
         let ended = other.insert(entry(3, terminator: true))
         #expect(ended)
         #expect(!other.isPlaying)

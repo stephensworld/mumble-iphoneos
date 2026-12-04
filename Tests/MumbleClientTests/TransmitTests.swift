@@ -10,7 +10,7 @@ import MumbleTransport
 import Testing
 @testable import MumbleClient
 
-@Suite("Client: Senden")
+@Suite("Client: transmitting")
 struct TransmitTests {
     private func connectedClient(serverVersion: MumbleVersion,
                                  settings: TransmitSettings = .init(),
@@ -41,7 +41,7 @@ struct TransmitTests {
         return (client, transport)
     }
 
-    /// Liest gesendete Control-Nachrichten, bis `done` erfüllt ist.
+    /// Reads sent control messages until `done` is satisfied.
     private func collect(_ transport: InMemoryTransport, timeout: Duration = .seconds(3),
                          until done: @escaping @Sendable ([ControlMessage]) -> Bool) async throws -> [ControlMessage] {
         let outgoing = transport.outgoing
@@ -123,7 +123,7 @@ struct TransmitTests {
         #expect(client.effectiveBitrate == 24_000)
         #expect(client.effectiveTransmitSettings.framesPerPacket == 4)
 
-        // Ohne UDP geht es durch den Tunnel: mehr Overhead, weniger Bitrate.
+        // Without UDP it goes through the tunnel: more overhead, lower bitrate.
         client.processMicrophone((0..<480 * 8).map { 0.3 * Float(sin(Double($0) * 0.0576)) })
         let messages = try await collect(transport) { Self.tunnelled($0, format: .protobuf).count >= 2 }
         let packets = Self.tunnelled(messages, format: .protobuf)
@@ -135,7 +135,7 @@ struct TransmitTests {
         }
         #expect(client.effectiveBitrate == 21_000)
 
-        // ServerConfig hebt die Grenze an.
+        // ServerConfig raises the limit.
         var config = MumbleProto_ServerConfig()
         config.maxBandwidth = 558_000
         await transport.deliver(try ControlMessage.serverConfig(config).encoded())
@@ -154,7 +154,7 @@ struct TransmitTests {
         var messages = try await collect(transport) { Self.tunnelled($0, format: .protobuf).count >= 2 }
         #expect(Self.tunnelled(messages, format: .protobuf).count == 2)
 
-        // Sprachaktivierung: Stille beendet die Übertragung nach der Haltezeit.
+        // Voice activation: silence ends the transmission after the hold time.
         client.setTransmitMode(.voiceActivation)
         #expect(client.transmitSettings.mode == .voiceActivation)
         let optionalClient: MumbleClient? = client
@@ -193,7 +193,7 @@ struct TransmitTests {
         #expect(states[2].hasSelfDeaf && !states[2].selfDeaf)
         #expect(states[3].hasSelfMute && !states[3].selfMute)
 
-        // Server meldet uns stumm: kein Senden, auch wenn selbst nicht stumm.
+        // The server reports us as muted: no transmitting, even if not self-muted.
         var muted = MumbleProto_UserState()
         muted.session = 1
         muted.mute = true

@@ -6,7 +6,7 @@ import MumbleTransport
 import Testing
 @testable import MumbleCredentials
 
-@Suite("Client-Zertifikat erzeugen")
+@Suite("Generating a client certificate")
 struct ClientCertificateTests {
     static let material: ClientIdentityMaterial = {
         try! ClientIdentityMaterial.generate(commonName: "DL4STE", email: "dl4ste@example.org",
@@ -64,12 +64,12 @@ struct ClientCertificateTests {
         #expect(text.output.contains("email:dl4ste@example.org"))
         #expect(text.output.contains(try Self.material.info().sha1Fingerprint))
 
-        // Signatur mit dem eigenen öffentlichen Schlüssel prüfbar.
+        // Signature verifiable with the own public key.
         let (verify, _) = try OpenSSL.run(["verify", "-check_ss_sig", "-partial_chain", "-CAfile", "cert.pem", "cert.pem"],
                                           files: ["cert.pem": pem])
         #expect(verify.status == 0, "\(verify.output)")
 
-        // Schlüssel passt zum Zertifikat.
+        // Key matches the certificate.
         let key = OpenSSL.pem(Self.material.privateKey, label: "RSA PRIVATE KEY")
         let (modulus, _) = try OpenSSL.run(["rsa", "-in", "key.pem", "-noout", "-modulus"], files: ["key.pem": key])
         let (certModulus, _) = try OpenSSL.run(["x509", "-in", "cert.pem", "-noout", "-modulus"], files: ["cert.pem": pem])

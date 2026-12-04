@@ -7,7 +7,7 @@ import MumbleProtocol
 import Testing
 @testable import MumbleTransport
 
-@Suite("Control-Verbindung über Test-Transport")
+@Suite("Control connection over a test transport")
 struct ControlConnectionTests {
     @Test func authenticateSendsVersionThenAuthenticate() async throws {
         let transport = InMemoryTransport()
@@ -23,7 +23,7 @@ struct ControlConnectionTests {
         #expect(frames.map(\.type) == [.version, .authenticate])
         guard case .version(let v) = try ControlMessage(frame: frames[0]),
               case .authenticate(let a) = try ControlMessage(frame: frames[1]) else {
-            Issue.record("falsche Nachrichten"); return
+            Issue.record("wrong messages"); return
         }
         #expect(MumbleVersion(message: v) == .client)
         #expect(a.username == "DL4STE")
@@ -41,7 +41,7 @@ struct ControlConnectionTests {
         var sync = MumbleProto_ServerSync()
         sync.session = 3
         let wire = try ControlMessage.serverSync(sync).encoded() + ControlMessage.udpTunnel([1, 2]).encoded()
-        // In ungünstigen Stücken liefern.
+        // Deliver in awkward chunks.
         await transport.deliver(Array(wire.prefix(4)))
         await transport.deliver(Array(wire.dropFirst(4).prefix(9)))
         await transport.deliver(Array(wire.dropFirst(13)))

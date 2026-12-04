@@ -5,7 +5,7 @@ import Foundation
 import Testing
 @testable import MumbleCredentials
 
-@Suite("DER-Kodierung")
+@Suite("DER encoding")
 struct DERTests {
     @Test func objectIdentifierEncoding() throws {
         let oid: ASN1ObjectIdentifier = "1.2.840.113549.1.1.11"
@@ -67,8 +67,8 @@ struct DERTests {
         #expect(throws: DERError.unexpectedTag(DER.Tag.integer)) { try DER.parse(DER.integer(1)).octetString() }
     }
 
-    /// Verschachtelt `depth` konstruierte Elemente um `inner`, ohne dabei
-    /// selbst quadratisch zu kopieren.
+    /// Nests `depth` constructed elements around `inner`, without copying
+    /// quadratically itself.
     static func nested(tag: UInt8, depth: Int, around inner: [UInt8]) -> [UInt8] {
         var headers: [[UInt8]] = []
         var length = inner.count
@@ -96,8 +96,8 @@ struct DERTests {
         #expect(throws: DERError.nestingTooDeep) { try walk(tooDeep) }
     }
 
-    /// Prüfer-Fuzzfall: 200 000 Ebenen (rund 1 MB) dürfen weder den Stapel
-    /// sprengen noch durch Kopieren je Ebene quadratisch lange dauern.
+    /// Reviewer fuzz case: 200,000 levels (about 1 MB) must neither blow the
+    /// stack nor take quadratically long through copying per level.
     @Test func deepInputIsCheap() throws {
         let bytes = Self.nested(tag: DER.Tag.octetString | 0x20, depth: 200_000, around: [0x04, 0x00])
         let start = ContinuousClock.now

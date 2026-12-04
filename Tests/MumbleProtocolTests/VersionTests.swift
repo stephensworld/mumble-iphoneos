@@ -5,16 +5,16 @@ import MumbleProto
 import Testing
 @testable import MumbleProtocol
 
-@Suite("Versionskodierung")
+@Suite("Version encoding")
 struct VersionTests {
     @Test func legacyEncoding() {
         #expect(MumbleVersion(1, 2, 4).v1 == 0x0001_0204)
-        #expect(MumbleVersion(1, 4, 287).v1 == 0x0001_04FF, "Patch wird auf 255 begrenzt")
+        #expect(MumbleVersion(1, 4, 287).v1 == 0x0001_04FF, "Patch is limited to 255")
         #expect(MumbleVersion(v1: 0x0001_0204) == MumbleVersion(1, 2, 4))
     }
 
     @Test func v2Encoding() {
-        // Werte wie in Mumble src/Version.h: major << 48 | minor << 32 | patch << 16
+        // Values as in Mumble src/Version.h: major << 48 | minor << 32 | patch << 16
         #expect(MumbleVersion(1, 5, 0).v2 == 0x0001_0005_0000_0000)
         #expect(MumbleVersion(1, 5, 517).v2 == 0x0001_0005_0205_0000)
         #expect(MumbleVersion(v2: 0x0001_0005_0205_0000) == MumbleVersion(1, 5, 517))
@@ -51,10 +51,10 @@ struct VersionTests {
         let msg = MumbleProto_Version.client(release: "Test", os: "iOS", osVersion: "18.0")
         #expect(msg.versionV1 == 0x0001_0500)
         #expect(msg.versionV2 == 0x0001_0005_0000_0000)
-        // Über die Leitung und zurück
+        // Over the wire and back
         let frame = try ControlMessage.version(msg).frame()
         guard case .version(let decoded) = try ControlMessage(frame: frame) else {
-            Issue.record("falscher Typ"); return
+            Issue.record("wrong type"); return
         }
         #expect(decoded.versionV2 == msg.versionV2)
         #expect(decoded.release == "Test")

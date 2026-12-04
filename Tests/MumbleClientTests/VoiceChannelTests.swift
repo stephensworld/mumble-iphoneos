@@ -9,7 +9,7 @@ import MumbleTransport
 import Testing
 @testable import MumbleClient
 
-/// Serverseite des Sprachkanals für Tests.
+/// Server side of the voice channel for tests.
 struct FakeVoiceServer {
     let crypt = CryptState()
     let setup: MumbleProto_CryptSetup
@@ -17,7 +17,7 @@ struct FakeVoiceServer {
 
     init(format: UDPPacketFormat = .protobuf) {
         crypt.generateKey()
-        // Aus Sicht des Servers ist die Client-Nonce die Entschlüsselungs-Nonce.
+        // From the server's point of view, the client nonce is the decryption nonce.
         var setup = MumbleProto_CryptSetup()
         setup.key = Data(crypt.rawKey)
         setup.clientNonce = Data(crypt.decryptIV)
@@ -36,7 +36,7 @@ struct FakeVoiceServer {
     }
 }
 
-@Suite("Sprachkanal")
+@Suite("Voice channel")
 struct VoiceChannelTests {
     private let audio = AudioPacket(senderSession: 7, frameNumber: 4, payload: [0xF8, 0xFF, 0xFE])
 
@@ -53,15 +53,15 @@ struct VoiceChannelTests {
         var outgoing = udp.outgoing.makeAsyncIterator()
         let pingDatagram = try #require(await outgoing.next())
         guard case .ping(let ping) = try server.decrypt(pingDatagram) else {
-            Issue.record("kein Ping")
+            Issue.record("no ping")
             return
         }
-        // Server schickt den Ping zurück.
+        // The server sends the ping back.
         let now = ContinuousClock.now
         await channel.receiveDatagram(try server.encrypt(.ping(ping)), now: now)
         #expect(await channel.path(now: now) == .udp)
         #expect(await channel.status().udpPingMilliseconds != nil)
-        // Ohne weitere Antworten fällt der Weg auf den Tunnel zurück.
+        // Without further responses the path falls back to the tunnel.
         #expect(await channel.path(now: now + .seconds(11)) == .tunnel)
     }
 
@@ -111,7 +111,7 @@ struct VoiceChannelTests {
         var iterator = channel.audio.makeAsyncIterator()
         #expect(await iterator.next() == packet)
         #expect(await channel.status().udpPacketsReceived == 1)
-        // Audio ist keine Ping-Antwort: UDP gilt noch nicht als erreichbar.
+        // Audio is not a ping response: UDP does not count as reachable yet.
         #expect(await channel.path(now: now) == .tunnel)
     }
 
@@ -124,9 +124,9 @@ struct VoiceChannelTests {
 
         let start = ContinuousClock.now
         await channel.receiveDatagram(try server.encrypt(.audio(audio)), now: start)
-        // Kaputte Pakete kurz danach: noch kein Resync.
+        // Broken packets shortly after: no resync yet.
         await channel.receiveDatagram([1, 2, 3, 4, 5, 6], now: start + .seconds(1))
-        // Nach mehr als 5 s ohne gültiges Paket: Resync anfordern.
+        // After more than 5 s without a valid packet: request a resync.
         await channel.receiveDatagram([1, 2, 3, 4, 5, 6], now: start + .seconds(7))
         await channel.close()
 
@@ -134,7 +134,7 @@ struct VoiceChannelTests {
         for await request in channel.controlRequests { requests.append(request) }
         #expect(requests.count == 1)
         guard case .cryptSetup(let setup)? = requests.first else {
-            Issue.record("kein CryptSetup")
+            Issue.record("no CryptSetup")
             return
         }
         #expect(!setup.hasKey && !setup.hasClientNonce && !setup.hasServerNonce)
@@ -145,19 +145,19 @@ struct VoiceChannelTests {
         let server = FakeVoiceServer()
         await channel.handleCryptSetup(server.setup)
 
-        // Server sendet neue Server-Nonce: zählt als Resync.
+        // The server sends a new server nonce: counts as resync.
         var resync = MumbleProto_CryptSetup()
         resync.serverNonce = Data(server.crypt.encryptIV)
         await channel.handleCryptSetup(resync)
         #expect(await channel.status().local.resync == 1)
 
-        // Server fragt nach unserer Nonce.
+        // The server asks for our nonce.
         await channel.handleCryptSetup(MumbleProto_CryptSetup())
         await channel.close()
         var requests: [ControlMessage] = []
         for await request in channel.controlRequests { requests.append(request) }
         guard case .cryptSetup(let reply)? = requests.first else {
-            Issue.record("keine Antwort")
+            Issue.record("no response")
             return
         }
         #expect([UInt8](reply.clientNonce) == server.crypt.decryptIV)
@@ -178,12 +178,12 @@ struct VoiceChannelTests {
         packet.senderSession = 0
         await channel.send(packet)
         guard case .udpTunnel(let bytes)? = await requests.next() else {
-            Issue.record("nicht getunnelt")
+            Issue.record("not tunneled")
             return
         }
         #expect(UDPPacketCodec(format: .protobuf, role: .server).decode(bytes) == .audio(packet))
 
-        // Nach der Ping-Antwort geht Audio verschlüsselt über UDP.
+        // After the ping response, audio goes encrypted via UDP.
         await channel.receiveDatagram(try server.encrypt(try server.decrypt(ping)))
         await channel.send(packet)
         let datagram = try #require(await outgoing.next())

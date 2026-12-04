@@ -6,7 +6,7 @@ import Foundation
 import MumbleKit
 import Testing
 
-@Suite("Sprache über lokalen mumble-server", .serialized, .enabled(if: LocalMumbleServer.isAvailable),
+@Suite("Voice via a local mumble-server", .serialized, .enabled(if: LocalMumbleServer.isAvailable),
        .timeLimit(LocalMumbleServer.testTimeLimit))
 struct VoiceIntegrationTests {
     private func makeClient(server: LocalMumbleServer, name: String, udp: Bool) -> (MumbleClient, POSIXDatagramTransport?) {
@@ -26,12 +26,12 @@ struct VoiceIntegrationTests {
             if await client.voiceStatus().path == path { return }
             try await Task.sleep(for: .milliseconds(50))
         }
-        Issue.record("Weg \(path) nicht erreicht: \(await client.voiceStatus())")
+        Issue.record("path \(path) not reached: \(await client.voiceStatus())")
         throw CancellationError()
     }
 
-    /// Sender spricht 1 s (50 Opus-Pakete à 20 ms) einen Sinuston; der
-    /// Empfänger dekodiert ihn. Ergebnis: Samples und Effektivwert.
+    /// The sender speaks a sine tone for 1 s (50 Opus packets of 20 ms); the
+    /// receiver decodes it. Result: samples and RMS.
     private func transmit(from sender: MumbleClient, to receiver: MumbleClient,
                           senderSession: UInt32) async throws -> (samples: Int, rms: Float, talking: Bool) {
         let frames = receiver.voiceFrames
@@ -72,11 +72,11 @@ struct VoiceIntegrationTests {
         return result
     }
 
-    /// Sender hält die Sprechtaste 1 s und speist einen 440-Hz-Ton in
-    /// 10-ms-Stücken über den Sendepfad des Clients ein (wie das Mikrofon);
-    /// der Empfänger dekodiert ihn. Ergebnis: Samples, Effektivwert,
-    /// geschätzte Frequenz, ob der Sender beim Empfänger als sprechend galt
-    /// und ob er sich selbst als sprechend sah.
+    /// The sender holds the push-to-talk button for 1 s and feeds a 440 Hz tone
+    /// in 10 ms chunks through the client's transmit path (like the microphone);
+    /// the receiver decodes it. Result: samples, RMS, estimated frequency,
+    /// whether the sender counted as talking at the receiver, and whether it
+    /// saw itself as talking.
     private func transmitWithPushToTalk(from sender: MumbleClient, to receiver: MumbleClient,
                                         senderSession: UInt32)
         async throws -> (samples: Int, rms: Float, frequency: Double, talking: Bool, ownTalking: Bool)
@@ -115,7 +115,7 @@ struct VoiceIntegrationTests {
         let (samples, talking) = await collector.value
         timeout.cancel()
 
-        // Effektivwert und Frequenz aus der Mitte (ohne Ein- und Ausschwingen).
+        // RMS and frequency from the middle (without attack and decay).
         let middle = samples.count > 9_600 ? Array(samples[4_800..<(samples.count - 4_800)]) : samples
         let rms = middle.isEmpty ? 0 : (middle.reduce(0) { $0 + $1 * $1 } / Float(middle.count)).squareRoot()
         var crossings = 0
@@ -251,7 +251,7 @@ struct VoiceIntegrationTests {
         defer { server.stop() }
         try await server.waitUntilReady()
 
-        // Hörer ohne UDP, Sprecher mit UDP, dessen Antworten verloren gehen.
+        // Listener without UDP, speaker with UDP whose responses get lost.
         let (listener, _) = makeClient(server: server, name: "Hoerer", udp: false)
         let (speaker, speakerUDP) = makeClient(server: server, name: "Sprecher", udp: true)
         speakerUDP?.dropIncoming = true

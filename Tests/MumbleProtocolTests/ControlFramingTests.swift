@@ -4,7 +4,7 @@
 import Testing
 @testable import MumbleProtocol
 
-@Suite("TCP-Framing")
+@Suite("TCP framing")
 struct ControlFramingTests {
     @Test func headerIsBigEndianTypeAndLength() {
         let bytes = ControlFrameEncoder.encode(type: .userState, payload: [0xAA, 0xBB, 0xCC])

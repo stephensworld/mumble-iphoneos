@@ -7,7 +7,7 @@ import MumbleProtocol
 import Testing
 @testable import MumbleModel
 
-@Suite("Zustandsmodell")
+@Suite("State model")
 struct ServerStateTests {
     private func loggedIn() -> ServerState {
         var state = ServerState()
@@ -15,7 +15,7 @@ struct ServerStateTests {
         return state
     }
 
-    // MARK: Kanäle
+    // MARK: Channels
 
     @Test func childrenAreOrderedByPositionThenName() {
         let state = loggedIn()
@@ -38,18 +38,18 @@ struct ServerStateTests {
         #expect(state.channels[1]?.name == "Relais")
         #expect(state.channels[1]?.position == 10)
         #expect(state.channels[1]?.maxUsers == 4)
-        #expect(state.apply(channel(1, name: "Relais")).isEmpty, "keine Änderung, kein Ereignis")
+        #expect(state.apply(channel(1, name: "Relais")).isEmpty, "no change, no event")
     }
 
     @Test func channelMoveAndCyclePrevention() {
         var state = loggedIn()
         #expect(state.apply(channel(3, parent: 2)) == [.channelMoved(3, from: 1, to: 2)])
         #expect(state.children(of: 2).map(\.id) == [3])
-        // Relais (1) unter Technik (3) wäre in Ordnung, Ortsverband (2) unter
-        // seinen eigenen Unterkanal 3 nicht.
+        // Relais (1) below Technik (3) would be fine, Ortsverband (2) below
+        // its own subchannel 3 would not.
         #expect(state.apply(channel(2, parent: 3)).isEmpty)
         #expect(state.channels[2]?.parentID == 0)
-        #expect(state.apply(channel(0, parent: 1)).isEmpty, "Wurzel bleibt Wurzel")
+        #expect(state.apply(channel(0, parent: 1)).isEmpty, "root stays root")
     }
 
     @Test func linksAreSymmetric() {
@@ -64,7 +64,7 @@ struct ServerStateTests {
         #expect(state.channels[2]?.links == [3])
         #expect(state.channels[3]?.links == [1, 2])
 
-        // Vollständige Liste ersetzt die bisherigen Verknüpfungen.
+        // A complete list replaces the previous links.
         let events = state.apply(channel(3) { $0.links = [2] })
         #expect(events == [.channelLinksChanged(3)])
         #expect(state.channels[3]?.links == [2])
@@ -78,7 +78,7 @@ struct ServerStateTests {
         state.apply(channel(1) { $0.descriptionHash = Data([1, 2, 3]) })
         #expect(state.channels[1]?.description == nil)
         #expect(state.channels[1]?.descriptionHash == Data([1, 2, 3]))
-        // Nachgeladene Beschreibung mit gleichem Hash.
+        // Description loaded later with the same hash.
         state.apply(channel(1) { $0.description_p = "Lang"; $0.descriptionHash = Data([1, 2, 3]) })
         #expect(state.channels[1]?.description == "Lang")
     }
@@ -95,10 +95,10 @@ struct ServerStateTests {
         #expect(state.users[8]?.channelID == 0)
         #expect(events.contains(.channelRemoved(3)))
         #expect(events.last == .channelRemoved(1))
-        #expect(state.apply(channelRemove(0)).isEmpty, "Wurzel wird nie entfernt")
+        #expect(state.apply(channelRemove(0)).isEmpty, "root is never removed")
     }
 
-    // MARK: Benutzer
+    // MARK: Users
 
     @Test func loginSequence() {
         var state = ServerState()
@@ -163,7 +163,7 @@ struct ServerStateTests {
         ])
     }
 
-    // MARK: Sonstiges
+    // MARK: Miscellaneous
 
     @Test func permissionsAndConfig() {
         var state = loggedIn()
@@ -222,7 +222,7 @@ struct ServerStateTests {
     }
 }
 
-@Suite("Sprechstatus")
+@Suite("Talking state")
 struct TalkingStateTests {
     @Test func talkingIsTrackedPerUser() {
         var state = ServerState()
@@ -235,11 +235,11 @@ struct TalkingStateTests {
         #expect(state.users[3]?.isTalking == true)
         #expect(state.users[3]?.talkContext == 2)
         #expect(state.talkingUsers.map(\.session) == [3])
-        // Wiederholung ändert nichts.
+        // Repetition changes nothing.
         #expect(state.setTalking(3, true).isEmpty)
         #expect(state.setTalking(3, false) == [.talkingChanged(3, isTalking: false)])
         #expect(state.users[3]?.talkContext == 0)
-        // Unbekannte Sitzung.
+        // Unknown session.
         #expect(state.setTalking(99, true).isEmpty)
     }
 

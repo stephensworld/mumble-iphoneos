@@ -4,7 +4,7 @@
 import Testing
 @testable import MumbleTransport
 
-@Suite("Netzweg: Neuaufbau nach Wechsel")
+@Suite("Network path: reconnecting after a change")
 struct NetworkPathTests {
     private let wifi = NetworkPathSnapshot(isSatisfied: true, interfaces: [.wifi, .cellular])
     private let wifiOnly = NetworkPathSnapshot(isSatisfied: true, interfaces: [.wifi])
@@ -17,7 +17,7 @@ struct NetworkPathTests {
     }
 
     @Test func cellularToWifiRequiresReconnect() {
-        // Mobilfunk bleibt verfügbar, WLAN ist aber besser und billiger.
+        // Cellular stays available, but Wi-Fi is better and cheaper.
         #expect(wifi.requiresReconnect(from: cellular))
         let wired = NetworkPathSnapshot(isSatisfied: true, interfaces: [.wiredEthernet, .cellular])
         #expect(wired.requiresReconnect(from: cellular))
@@ -42,10 +42,10 @@ struct NetworkPathTests {
     }
 
     @Test func vpnOnTopOfOldInterfaceKeepsConnection() {
-        // VPN kommt hinzu, WLAN bleibt verfügbar: kein Zwang zum Neuaufbau.
+        // VPN is added, Wi-Fi stays available: no need to reconnect.
         let vpn = NetworkPathSnapshot(isSatisfied: true, interfaces: [.other, .wifi])
         #expect(!vpn.requiresReconnect(from: wifi))
-        // VPN statt WLAN, WLAN weg: neu aufbauen.
+        // VPN instead of Wi-Fi, Wi-Fi gone: reconnect.
         let vpnOverCellular = NetworkPathSnapshot(isSatisfied: true, interfaces: [.other, .cellular])
         #expect(vpnOverCellular.requiresReconnect(from: wifi))
     }

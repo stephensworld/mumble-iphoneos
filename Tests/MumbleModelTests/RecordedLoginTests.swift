@@ -5,7 +5,7 @@ import MumbleProtocol
 import Testing
 @testable import MumbleModel
 
-@Suite("Aufgezeichnete Anmeldung (mumble-server 1.5.517)")
+@Suite("Recorded login (mumble-server 1.5.517)")
 struct RecordedLoginTests {
     @Test func decodesAllFrames() throws {
         let messages = try decodeMessages(Recordings.login1_5_517)
@@ -37,7 +37,7 @@ struct RecordedLoginTests {
         let own = try #require(state.ownUser)
         #expect(own.name == "DL4STE")
         #expect(own.isRegistered == false)
-        #expect(own.channelID == relais.channel.id, "letzte Nachricht verschiebt DL4STE")
+        #expect(own.channelID == relais.channel.id, "last message moves DL4STE")
         #expect(tree.users.map(\.name) == ["SuperUser"])
         #expect(state.path(to: own.channelID).map(\.name) == ["Root", "Relais"])
 

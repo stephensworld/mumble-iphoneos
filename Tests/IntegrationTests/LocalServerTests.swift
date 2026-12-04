@@ -6,13 +6,13 @@ import Foundation
 import MumbleKit
 import Testing
 
-/// Client für Tests: Control-Verbindung plus Zustand.
+/// Client for tests: control connection plus state.
 private final class TestClient: Sendable {
     let transport: OpenSSLProcessTransport
     let connection: ControlConnection
     let session = ServerSession()
-    /// Ereignisse ab Verbindungsbeginn. Der Strom endet, sobald die
-    /// Verbindung endet, damit kein Test auf ein ausbleibendes Ereignis wartet.
+    /// Events from the start of the connection. The stream ends as soon as the
+    /// connection ends, so that no test waits for an event that never comes.
     let events: AsyncStream<ServerEvent>
     private let pump: Task<Void, Never>
 
@@ -39,14 +39,14 @@ private final class TestClient: Sendable {
         )
     }
 
-    /// Wartet, bis `condition` auf dem Zustand erfüllt ist.
+    /// Waits until `condition` is satisfied on the state.
     func waitUntil(timeout: Duration = .seconds(5), _ condition: @Sendable (ServerState) -> Bool) async throws {
         let deadline = ContinuousClock.now + timeout
         while ContinuousClock.now < deadline {
             if condition(await session.state) { return }
             try await Task.sleep(for: .milliseconds(20))
         }
-        Issue.record("Zeitüberschreitung beim Warten auf den Serverzustand")
+        Issue.record("timed out waiting for the server state")
         throw CancellationError()
     }
 
@@ -56,7 +56,7 @@ private final class TestClient: Sendable {
     }
 }
 
-@Suite("Lokaler mumble-server", .serialized, .enabled(if: LocalMumbleServer.isAvailable),
+@Suite("Local mumble-server", .serialized, .enabled(if: LocalMumbleServer.isAvailable),
        .timeLimit(LocalMumbleServer.testTimeLimit))
 struct LocalServerTests {
     @Test func loginChannelTreeAndChannelSwitch() async throws {
@@ -64,7 +64,7 @@ struct LocalServerTests {
         defer { server.stop() }
         try await server.waitUntilReady()
 
-        // Superuser legt zwei Kanäle an.
+        // The superuser creates two channels.
         let admin = try await TestClient(port: server.port, username: "SuperUser", password: server.superUserPassword)
         try await admin.waitUntil { $0.isSynchronized }
         let adminState = await admin.session.state
@@ -84,7 +84,7 @@ struct LocalServerTests {
         try await admin.connection.send(.channelState(ov))
         try await admin.waitUntil { state in state.channels.values.contains { $0.name == "Ortsverband" } }
 
-        // Zweiter Client sieht beim Anmelden den vollständigen Baum.
+        // A second client sees the complete tree when logging in.
         let client = try await TestClient(port: server.port, username: "DL4STE")
         try await client.waitUntil { $0.isSynchronized }
         let state = await client.session.state
@@ -96,7 +96,7 @@ struct LocalServerTests {
         #expect(state.ownUser?.name == "DL4STE")
         #expect(state.configuration.opus == true)
 
-        // Kanalwechsel: beide Clients sehen die Änderung innerhalb einer Sekunde.
+        // Channel change: both clients see the change within one second.
         let own = try #require(state.ownSession)
         var move = MumbleProto_UserState()
         move.session = own
@@ -105,11 +105,11 @@ struct LocalServerTests {
         try await client.waitUntil(timeout: .seconds(1)) { $0.users[own]?.channelID == relaisID }
         try await admin.waitUntil(timeout: .seconds(1)) { $0.users[own]?.channelID == relaisID }
 
-        // Abmelden des Clients erscheint beim Superuser.
+        // The client logging off shows up at the superuser.
         await client.close()
         try await admin.waitUntil(timeout: .seconds(2)) { $0.users[own] == nil }
 
-        // Optional: Mitschnitt der Anmeldung als Testdaten sichern.
+        // Optional: save a recording of the login as test data.
         if let path = ProcessInfo.processInfo.environment["MUMBLE_RECORD_LOGIN"] {
             try Data(client.transport.receivedBytes).write(to: URL(fileURLWithPath: path))
         }
@@ -122,8 +122,8 @@ struct LocalServerTests {
         try await server.waitUntilReady()
 
         let client = try await TestClient(port: server.port, username: "SuperUser", password: "falsch")
-        // Eigenes Zeitlimit: endet die Verbindung ohne `Reject`, endet auch
-        // der Ereignisstrom; bleibt beides aus, bricht die Uhr ab.
+        // Own time limit: if the connection ends without `Reject`, the event
+        // stream ends too; if both fail to happen, the clock aborts.
         let rejection = await withTaskGroup(of: MumbleProto_Reject.RejectType?.self) { group in
             group.addTask {
                 for await event in client.events {

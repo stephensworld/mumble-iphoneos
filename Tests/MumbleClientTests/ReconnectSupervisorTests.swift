@@ -4,7 +4,7 @@
 import Testing
 @testable import MumbleClient
 
-@Suite("Wiederverbinden: Wartezeiten")
+@Suite("Reconnecting: waiting times")
 struct ReconnectPolicyTests {
     @Test func delaysGrowExponentiallyUpToTheLimit() {
         let policy = ReconnectPolicy(initialDelay: .seconds(1), multiplier: 2, maximumDelay: .seconds(30), jitter: 0)
@@ -18,7 +18,7 @@ struct ReconnectPolicyTests {
         #expect(policy.delay(forAttempt: 1, random: 0) == .seconds(10))
         #expect(policy.delay(forAttempt: 1, random: 0.5) == .seconds(9))
         #expect(policy.delay(forAttempt: 1, random: 0.999_999) == .milliseconds(8_000))
-        // Auch an der Obergrenze nur nach unten.
+        // Even at the upper limit, only downwards.
         #expect(policy.delay(forAttempt: 20, random: 1) == .seconds(48))
         #expect(policy.delay(forAttempt: 20, random: 0) == .seconds(60))
     }
@@ -32,7 +32,7 @@ struct ReconnectPolicyTests {
     }
 }
 
-@Suite("Wiederverbinden: Zustandsautomat")
+@Suite("Reconnecting: state machine")
 struct ReconnectSupervisorTests {
     private let t0 = ContinuousClock.now
     private let policy = ReconnectPolicy(initialDelay: .seconds(1), multiplier: 2, maximumDelay: .seconds(8),
@@ -42,7 +42,7 @@ struct ReconnectSupervisorTests {
         ReconnectSupervisor(policy: policy ?? self.policy, random: { 0 })
     }
 
-    /// Verbunden zum Zeitpunkt `t0 + at` Sekunden.
+    /// Connected at time `t0 + at` seconds.
     private func connected(_ supervisor: inout ReconnectSupervisor, at seconds: Int = 0) {
         _ = supervisor.handle(.start, at: t0 + .seconds(seconds))
         _ = supervisor.handle(.connected, at: t0 + .seconds(seconds))
@@ -55,7 +55,7 @@ struct ReconnectSupervisorTests {
         #expect(supervisor.phase == .connecting(attempt: 0))
         #expect(supervisor.isActive)
         #expect(!supervisor.isReconnecting)
-        // Doppeltes Starten tut nichts.
+        // Starting twice does nothing.
         #expect(supervisor.handle(.start, at: t0).isEmpty)
         #expect(supervisor.handle(.connected, at: t0) == [.cancelConnectTimeout])
         #expect(supervisor.phase == .connected)
@@ -108,17 +108,17 @@ struct ReconnectSupervisorTests {
         _ = supervisor.handle(.disconnected(.pingTimeout), at: t0 + .seconds(100))
         _ = supervisor.handle(.retryTimerFired, at: t0 + .seconds(101))
         _ = supervisor.handle(.connected, at: t0 + .seconds(102))
-        // Nach 5 s wieder weg: Zähler läuft weiter (zweiter Versuch, 2 s).
+        // Gone again after 5 s: the counter keeps running (second attempt, 2 s).
         #expect(supervisor.handle(.disconnected(.pingTimeout), at: t0 + .seconds(107)).last == .scheduleRetry(.seconds(2)))
         _ = supervisor.handle(.retryTimerFired, at: t0 + .seconds(109))
         _ = supervisor.handle(.connected, at: t0 + .seconds(110))
-        // Diesmal 30 s stabil: wieder ab 1 s.
+        // This time stable for 30 s: back to 1 s.
         #expect(supervisor.handle(.disconnected(.pingTimeout), at: t0 + .seconds(140)).last == .scheduleRetry(.seconds(1)))
         #expect(supervisor.phase == .waitingToRetry(attempt: 1, delay: .seconds(1)))
     }
 
     @Test(arguments: [
-        DisconnectCause.removed(reason: "Ruhe", banned: false),
+        DisconnectCause.removed(reason: "Quiet", banned: false),
         .removed(reason: nil, banned: true),
         .rejected(.wrongUserPw, reason: nil),
         .certificateRejected,
@@ -151,13 +151,13 @@ struct ReconnectSupervisorTests {
         connected(&supervisor)
         _ = supervisor.handle(.disconnected(.pingTimeout), at: t0 + .seconds(40))
         #expect(supervisor.handle(.stop, at: t0) == [.cancelRetry, .cancelConnectTimeout, .finish(.requested)])
-        // Ein später eintreffender Zeitgeber oder Abbruch ändert nichts mehr.
+        // A timer or abort arriving later changes nothing any more.
         #expect(supervisor.handle(.retryTimerFired, at: t0).isEmpty)
         #expect(supervisor.handle(.disconnected(.pingTimeout), at: t0).isEmpty)
         #expect(supervisor.handle(.connected, at: t0).isEmpty)
         #expect(supervisor.phase == .stopped(.requested))
 
-        // Neu starten setzt alles zurück.
+        // Starting again resets everything.
         #expect(supervisor.handle(.start, at: t0).first == .connect(attempt: 0))
         #expect(!supervisor.hasConnected)
     }
@@ -181,13 +181,13 @@ struct ReconnectSupervisorTests {
         connected(&supervisor)
         #expect(supervisor.handle(.network(available: false, requiresReconnect: false), at: t0).isEmpty)
         #expect(supervisor.phase == .connected)
-        // Verbindung bricht ohne Netz ab: kein Zeitgeber, nur warten.
+        // Connection breaks off without a network: no timer, just wait.
         #expect(supervisor.handle(.disconnected(.connectionLost(nil)), at: t0 + .seconds(60)) == [.cancelConnectTimeout])
         #expect(supervisor.phase == .waitingForNetwork(attempt: 1))
         #expect(supervisor.isReconnecting)
-        // Weitere Meldungen ohne Netz ändern nichts.
+        // Further notifications without a network change nothing.
         #expect(supervisor.handle(.network(available: false, requiresReconnect: false), at: t0).isEmpty)
-        // Netz zurück: sofort verbinden.
+        // Network back: connect immediately.
         #expect(supervisor.handle(.network(available: true, requiresReconnect: true), at: t0)
                 == [.connect(attempt: 1), .scheduleConnectTimeout(.seconds(20))])
     }
@@ -201,7 +201,7 @@ struct ReconnectSupervisorTests {
         #expect(supervisor.phase == .waitingToRetry(attempt: 2, delay: .seconds(2)))
         #expect(supervisor.handle(.network(available: false, requiresReconnect: false), at: t0) == [.cancelRetry])
         #expect(supervisor.phase == .waitingForNetwork(attempt: 2))
-        // Ein verspäteter Zeitgeber startet nichts.
+        // A late timer starts nothing.
         #expect(supervisor.handle(.retryTimerFired, at: t0).isEmpty)
         #expect(supervisor.handle(.network(available: true, requiresReconnect: false), at: t0).first == .connect(attempt: 2))
     }
@@ -210,7 +210,7 @@ struct ReconnectSupervisorTests {
         var supervisor = makeSupervisor()
         connected(&supervisor)
         _ = supervisor.handle(.disconnected(.pingTimeout), at: t0 + .seconds(60))
-        // Kleine Änderung am selben Netz: Wartezeit läuft weiter.
+        // Small change on the same network: the waiting time runs on.
         #expect(supervisor.handle(.network(available: true, requiresReconnect: false), at: t0).isEmpty)
         #expect(supervisor.phase == .waitingToRetry(attempt: 1, delay: .seconds(1)))
         #expect(supervisor.handle(.network(available: true, requiresReconnect: true), at: t0)
@@ -220,13 +220,13 @@ struct ReconnectSupervisorTests {
     @Test func interfaceChangeWhileConnectedReconnectsAtOnce() {
         var supervisor = makeSupervisor()
         connected(&supervisor)
-        // Gleiches Netz, nur Details geändert: nichts tun.
+        // Same network, only details changed: do nothing.
         #expect(supervisor.handle(.network(available: true, requiresReconnect: false), at: t0).isEmpty)
         #expect(supervisor.handle(.network(available: true, requiresReconnect: true), at: t0 + .seconds(60))
                 == [.closeConnection, .connect(attempt: 1), .scheduleConnectTimeout(.seconds(20))])
         #expect(supervisor.isReconnecting)
         #expect(supervisor.lastCause == .connectionLost("Netzwechsel"))
-        // Gelingt der Aufbau, ist alles wieder normal.
+        // If the setup succeeds, everything is back to normal.
         #expect(supervisor.handle(.connected, at: t0 + .seconds(61)) == [.cancelConnectTimeout])
         #expect(!supervisor.isReconnecting)
     }
@@ -238,7 +238,7 @@ struct ReconnectSupervisorTests {
         _ = supervisor.handle(.retryTimerFired, at: t0 + .seconds(61))
         let actions = supervisor.handle(.connectTimedOut, at: t0 + .seconds(81))
         #expect(actions == [.cancelConnectTimeout, .closeConnection, .scheduleRetry(.seconds(2))])
-        // Der verspätete Abbruch des geschlossenen Clients zählt nicht doppelt.
+        // The late abort of the closed client does not count twice.
         #expect(supervisor.handle(.disconnected(.connectionLost(nil)), at: t0 + .seconds(81)).isEmpty)
         #expect(supervisor.handle(.connectTimedOut, at: t0).isEmpty)
     }

@@ -10,7 +10,7 @@ import MumbleTransport
 import Testing
 @testable import MumbleClient
 
-@Suite("Client-Fassade")
+@Suite("Client facade")
 struct MumbleClientTests {
     private func login(_ transport: InMemoryTransport, server: FakeVoiceServer) async throws {
         var version = MumbleProto_Version()
@@ -44,7 +44,7 @@ struct MumbleClientTests {
         #expect(await client.voiceStatus().path == .tunnel)
         #expect(await client.voiceStatus().format == .protobuf)
 
-        // Version und Authenticate wurden gesendet.
+        // Version and Authenticate were sent.
         var outgoing = transport.outgoing.makeAsyncIterator()
         var decoder = ControlFrameDecoder()
         var sentTypes: [MessageType] = []
@@ -72,7 +72,7 @@ struct MumbleClientTests {
         }
         #expect(samples == 5 * 960)
         #expect(sawTalking)
-        // Nach dem Ende spricht niemand mehr.
+        // After the end, nobody is talking any more.
         let deadline = ContinuousClock.now + .seconds(2)
         while await client.session.state.users[2]?.isTalking == true, ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(10))
@@ -111,9 +111,9 @@ struct MumbleClientTests {
         try await client.connect()
         var reject = MumbleProto_Reject()
         reject.type = .serverFull
-        reject.reason = "Server voll"
+        reject.reason = "Server full"
         await transport.deliver(try ControlMessage.reject(reject).encoded())
-        await #expect(throws: ClientError.disconnected("Server voll")) { try await client.waitUntilSynchronized() }
+        await #expect(throws: ClientError.disconnected("Server full")) { try await client.waitUntilSynchronized() }
         await client.disconnect()
     }
 
@@ -128,7 +128,7 @@ struct MumbleClientTests {
         }
         #expect(client.serverCertificate == chain)
         guard case .disconnected(let reason) = await client.connectionState else {
-            Issue.record("nicht getrennt"); return
+            Issue.record("not disconnected"); return
         }
         #expect(reason?.contains(fingerprint) == true)
     }
@@ -147,7 +147,7 @@ struct MumbleClientTests {
     }
 }
 
-/// Verbindet, kann aber nichts senden (etwa Abbruch direkt nach dem Handshake).
+/// Connects but cannot send anything (e.g. abort right after the handshake).
 private actor SendFailingTransport: ByteStreamTransport {
     nonisolated let incoming: AsyncThrowingStream<[UInt8], any Error>
     private let continuation: AsyncThrowingStream<[UInt8], any Error>.Continuation
@@ -169,7 +169,7 @@ private actor SendFailingTransport: ByteStreamTransport {
     }
 }
 
-/// Liefert eine Zertifikatskette und lehnt sie beim Verbinden ab.
+/// Delivers a certificate chain and rejects it when connecting.
 private struct CertificateRejectingTransport: ByteStreamTransport {
     let chain: ServerCertificateChain
     let incoming = AsyncThrowingStream<[UInt8], any Error> { $0.finish() }

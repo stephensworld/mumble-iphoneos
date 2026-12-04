@@ -5,7 +5,7 @@ import Foundation
 import Testing
 @testable import MumbleAudio
 
-/// Sinuston bei 48 kHz.
+/// Sine tone at 48 kHz.
 func sine(frequency: Double, samples: Int, offset: Int = 0, amplitude: Float = 0.5) -> [Float] {
     (0..<samples).map { i in
         amplitude * Float(sin(2 * Double.pi * frequency * Double(i + offset) / Double(MumbleAudioFormat.sampleRate)))
@@ -38,13 +38,13 @@ struct OpusTests {
         #expect(output.count == input.count)
         #expect(encoder.bitrate == 40_000)
 
-        // Opus hat eine Verzögerung von einigen Millisekunden; die Energie
-        // des eingeschwungenen Teils muss aber erhalten bleiben.
+        // Opus has a delay of a few milliseconds, but the energy of the
+        // settled part must be preserved.
         let steadyIn = rms(input[9600...])
         let steadyOut = rms(output[9600...])
         #expect(abs(steadyOut - steadyIn) / steadyIn < 0.2)
 
-        // Und der Ton ist derselbe: Korrelation bei bester Verschiebung.
+        // And the tone is the same: correlation at the best shift.
         var best: Float = 0
         for lag in 0..<480 {
             var sum: Float = 0

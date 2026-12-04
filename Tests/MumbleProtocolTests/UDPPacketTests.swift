@@ -5,7 +5,7 @@ import MumbleProto
 import Testing
 @testable import MumbleProtocol
 
-@Suite("Varints im alten UDP-Format")
+@Suite("Varints in the legacy UDP format")
 struct LegacyVarintTests {
     static let cases: [(UInt64, [UInt8])] = [
         (UInt64(0), [0x00]),
@@ -39,7 +39,7 @@ struct LegacyVarintTests {
     }
 }
 
-@Suite("UDP-Paketformate")
+@Suite("UDP packet formats")
 struct UDPPacketTests {
     @Test func formatFollowsNegotiatedVersion() {
         #expect(UDPPacketFormat(negotiated: MumbleVersion(1, 5, 0)) == .protobuf)
@@ -77,8 +77,8 @@ struct UDPPacketTests {
         #expect(server.decode(try client.encode(packet)) == .audio(packet))
     }
 
-    /// Bytefolge wie vom Desktop-Server (Legacy, Opus, Sitzung 5, Frame 2,
-    /// 3 Byte Nutzlast, Kontext 0, letztes Paket).
+    /// Byte sequence as from the desktop server (legacy, Opus, session 5, frame 2,
+    /// 3 bytes payload, context 0, last packet).
     @Test func legacyOpusBytes() throws {
         let bytes: [UInt8] = [0x80, 0x05, 0x02, 0xA0, 0x03, 0xAA, 0xBB, 0xCC]
         let message = UDPPacketCodec(format: .legacy, role: .client).decode(bytes)
@@ -101,10 +101,10 @@ struct UDPPacketTests {
     }
 
     @Test func legacySpeexFramesAreKeptWhole() {
-        // Speex, Sitzung 1, Frame 0, zwei Frames (2 und 1 Byte), dann leerer Frame.
+        // Speex, session 1, frame 0, two frames (2 and 1 bytes), then an empty frame.
         let bytes: [UInt8] = [0x40, 0x01, 0x00, 0x82, 0x11, 0x22, 0x81, 0x33, 0x00]
         guard case .audio(let audio)? = UDPPacketCodec(format: .legacy, role: .client).decode(bytes) else {
-            Issue.record("kein Audiopaket")
+            Issue.record("not an audio packet")
             return
         }
         #expect(audio.codec == .speex)
@@ -149,20 +149,20 @@ struct UDPPacketTests {
     }
 
     @Test func legacyAudioOf24BytesIsNotAnExtendedPing() throws {
-        // Opus-Paket im alten Format, das zufällig 24 Byte lang ist.
+        // Opus packet in the legacy format that happens to be 24 bytes long.
         let packet = AudioPacket(senderSession: 7, frameNumber: 4, payload: Array(repeating: 0x5A, count: 20))
         let server = UDPPacketCodec(format: .legacy, role: .server)
         let client = UDPPacketCodec(format: .legacy, role: .client)
         let bytes = try server.encode(packet)
         #expect(bytes.count == 24)
-        // Verschlüsselt und im Tunnel: Audio.
+        // Encrypted and in the tunnel: audio.
         #expect(client.decode(bytes) == .audio(packet))
-        // Unverschlüsselt kann es nur eine Ping-Antwort sein.
+        // Unencrypted, it can only be a ping response.
         guard case .ping? = client.decode(bytes, unencrypted: true) else {
-            Issue.record("unverschlüsselt erwartet: erweiterter Ping")
+            Issue.record("expected when unencrypted: extended ping")
             return
         }
-        // Erweiterte Pings gelten verschlüsselt nicht.
+        // Extended pings are not valid when encrypted.
         var reply = UDPPing(timestamp: 1000)
         reply.serverVersion = MumbleVersion(1, 4, 0)
         reply.userCount = 3
@@ -188,11 +188,11 @@ struct UDPPacketTests {
         #expect(protobuf.decode([0]) == nil)
         #expect(protobuf.decode([7, 1, 2]) == nil)
         #expect(protobuf.decode([0, 0xFF, 0xFF]) == nil)
-        // Audio ohne Nutzlast ist ungültig.
+        // Audio without payload is invalid.
         #expect(protobuf.decode([0, 0x18, 0x01]) == nil)
-        // Opus-Länge größer als das Paket.
+        // Opus length larger than the packet.
         #expect(legacy.decode([0x80, 0x01, 0x00, 0x10, 0x01]) == nil)
-        // Überzählige Bytes, die keine Position sind.
+        // Excess bytes that are not a position.
         #expect(legacy.decode([0x80, 0x01, 0x00, 0x01, 0xAA, 0x01, 0x02]) == nil)
     }
 }

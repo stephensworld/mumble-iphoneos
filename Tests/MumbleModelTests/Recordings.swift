@@ -1,16 +1,16 @@
 // Copyright (C) 2026 Stephan Eichmeier, DL4STE
 // SPDX-License-Identifier: BSD-3-Clause
 
-/// Aufgezeichnete Testdaten.
+/// Recorded test data.
 enum Recordings {
-    /// Bytestrom vom Server an den Client "DL4STE" bei der Anmeldung an
-    /// mumble-server 1.5.517 (Ubuntu 24.04), mitgeschnitten mit
-    /// `MUMBLE_RECORD_LOGIN=<datei> swift test --filter IntegrationTests`.
+    /// Byte stream from the server to the client "DL4STE" when logging in to
+    /// mumble-server 1.5.517 (Ubuntu 24.04), recorded with
+    /// `MUMBLE_RECORD_LOGIN=<file> swift test --filter IntegrationTests`.
     ///
-    /// Inhalt: Version, CryptSetup, CodecVersion, ChannelState (Root,
+    /// Content: Version, CryptSetup, CodecVersion, ChannelState (Root,
     /// Relais, Ortsverband), PermissionQuery, UserState (SuperUser, DL4STE),
-    /// ServerSync, ServerConfig, PermissionQuery und zuletzt ein UserState,
-    /// mit dem DL4STE in den Kanal "Relais" wechselt.
+    /// ServerSync, ServerConfig, PermissionQuery and finally a UserState
+    /// with which DL4STE moves to the channel "Relais".
     static let login1_5_517: [UInt8] = [
         0x00, 0x00, 0x00, 0x00, 0x00, 0x36, 0x08, 0xff, 0x8b, 0x04, 0x12, 0x07, 0x31, 0x2e, 0x35, 0x2e,
         0x35, 0x31, 0x37, 0x1a, 0x05, 0x4c, 0x69, 0x6e, 0x75, 0x78, 0x22, 0x18, 0x55, 0x62, 0x75, 0x6e,

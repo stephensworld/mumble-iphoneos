@@ -5,10 +5,10 @@
 import Foundation
 import MumbleKit
 
-/// Einfacher TLS-Transport für Integrationstests unter Linux: der Bytestrom
-/// läuft über `openssl s_client` als Unterprozess. Kein Ersatz für einen
-/// echten Transport (keine Zertifikatsprüfung), aber ohne zusätzliche
-/// Abhängigkeiten. Eine Client-Identität wird als PEM-Dateien übergeben.
+/// Simple TLS transport for integration tests on Linux: the byte stream
+/// runs through `openssl s_client` as a subprocess. No replacement for a
+/// real transport (no certificate verification), but without additional
+/// dependencies. A client identity is passed as PEM files.
 final class OpenSSLProcessTransport: ByteStreamTransport, @unchecked Sendable {
     let incoming: AsyncThrowingStream<[UInt8], any Error>
     private let continuation: AsyncThrowingStream<[UInt8], any Error>.Continuation
@@ -17,7 +17,7 @@ final class OpenSSLProcessTransport: ByteStreamTransport, @unchecked Sendable {
     private let stdoutPipe = Pipe()
     private let lock = NSLock()
     private var closed = false
-    /// Mitschnitt aller empfangenen Bytes (für Testdaten).
+    /// Recording of all received bytes (for test data).
     private var received: [UInt8] = []
 
     init(host: String, port: UInt16, certificatePath: String? = nil, keyPath: String? = nil,
@@ -52,11 +52,11 @@ final class OpenSSLProcessTransport: ByteStreamTransport, @unchecked Sendable {
                 continuation.yield(bytes)
             }
         }
-        // Das Ende des Stroms kommt allein über EOF auf stdout. Ein Beenden im
-        // terminationHandler liefe gegen den readabilityHandler und könnte die
-        // letzten Bytes (z. B. ein `Reject` direkt vor dem Verbindungsende)
-        // verwerfen: das Prozessende wird oft gemeldet, bevor der Pipe-Inhalt
-        // gelesen ist.
+        // The end of the stream comes solely via EOF on stdout. Finishing in the
+        // terminationHandler would race with the readabilityHandler and could
+        // discard the last bytes (e.g. a `Reject` right before the connection
+        // ends): the process end is often reported before the pipe content
+        // has been read.
         try process.run()
     }
 
@@ -72,9 +72,9 @@ final class OpenSSLProcessTransport: ByteStreamTransport, @unchecked Sendable {
             return closed
         }
         guard !wasClosed else { return }
-        // EOF auf stdin beendet s_client (-no_ign_eof). Zusätzlich hart
-        // beenden: der Testprozess vererbt eine Signalmaske, in der SIGTERM
-        // blockiert sein kann.
+        // EOF on stdin ends s_client (-no_ign_eof). Additionally terminate it
+        // hard: the test process inherits a signal mask in which SIGTERM may
+        // be blocked.
         try? stdinPipe.fileHandleForWriting.close()
         if process.isRunning { kill(process.processIdentifier, SIGKILL) }
         continuation.finish()

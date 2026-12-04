@@ -5,7 +5,7 @@ import MumbleProtocol
 import Testing
 @testable import MumbleAudio
 
-@Suite("Empfang pro Sprecher")
+@Suite("Receiving per speaker")
 struct VoiceReceiverTests {
     private func packets(session: UInt32, count: Int, startFrame: UInt64 = 0, frequency: Double = 440,
                          terminate: Bool = true) throws -> [AudioPacket] {
@@ -21,7 +21,7 @@ struct VoiceReceiverTests {
         let receiver = VoiceReceiver()
         let a = try packets(session: 1, count: 10, frequency: 440)
         let b = try packets(session: 2, count: 10, frequency: 880)
-        // Pakete kommen im 20-ms-Takt, wie vom Server.
+        // Packets arrive every 20 ms, as from the server.
         for i in 0..<10 {
             await receiver.receive(a[i])
             await receiver.receive(b[i])
@@ -52,7 +52,7 @@ struct VoiceReceiverTests {
     @Test func outputIsPacedByClock() async throws {
         let receiver = VoiceReceiver()
         for packet in try packets(session: 5, count: 10) { await receiver.receive(packet) }
-        // 10 Takte = 100 ms: höchstens 100 ms plus ein Paket Vorlauf.
+        // 10 ticks = 100 ms: at most 100 ms plus one packet of lead.
         for _ in 0..<10 { await receiver.tick() }
         await receiver.finish()
         var total = 0
@@ -77,9 +77,9 @@ struct VoiceReceiverTests {
         #expect(total == 6 * 960)
     }
 
-    /// 20-ms-Pakete im 10-ms-Takt; Paket 5 kommt 30 ms zu spät, nach dem
-    /// Vorrat. Es wird trotzdem dekodiert, nicht als verspätet verworfen;
-    /// verschleiert wird nur die Wartezeit.
+    /// 20 ms packets at a 10 ms clock; packet 5 arrives 30 ms late, after
+    /// the reserve. It is still decoded, not discarded as late; only the
+    /// waiting time is concealed.
     @Test func latePacketDuringUnderrunIsStillDecoded() async throws {
         let receiver = VoiceReceiver()
         let all = try packets(session: 4, count: 10)

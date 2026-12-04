@@ -5,7 +5,7 @@ import Foundation
 import Testing
 @testable import MumbleModel
 
-@Suite("Serverliste: Adressen und Favoriten")
+@Suite("Server list: addresses and favorites")
 struct ServerFavoriteTests {
     @Test func addressParsing() {
         #expect(ServerAddress(parsing: "mumble.example.org") == ServerAddress(host: "mumble.example.org", port: 64738))
@@ -43,7 +43,7 @@ struct ServerFavoriteTests {
     }
 
     @Test func invalidPortInLinkIsReported() throws {
-        // Früher still durch 64738 ersetzt.
+        // Previously replaced silently by 64738.
         #expect(throws: MumbleURLError.invalidPort(70000)) { try MumbleURL(validating: "mumble://a.b:70000") }
         #expect(throws: MumbleURLError.invalidPort(0)) { try MumbleURL(validating: "mumble://a.b:0") }
         #expect(throws: MumbleURLError.notMumbleURL) { try MumbleURL(validating: "https://a.b") }

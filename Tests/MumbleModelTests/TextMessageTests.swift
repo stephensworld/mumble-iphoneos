@@ -6,7 +6,7 @@ import MumbleProto
 import Testing
 @testable import MumbleModel
 
-@Suite("Textnachrichten")
+@Suite("Text messages")
 struct TextMessageTests {
     typealias F = TextMessageFormatter
 
@@ -115,7 +115,7 @@ struct TextMessageTests {
         m.message = "Moin"
         let events = state.apply(.textMessage(m))
         guard case .textMessage(let received)? = events.first else {
-            Issue.record("kein Ereignis")
+            Issue.record("no event")
             return
         }
         #expect(ChatMessage(received: received, state: state).text == "Moin")

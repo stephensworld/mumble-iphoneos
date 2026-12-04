@@ -4,7 +4,7 @@
 import MumbleProto
 import MumbleProtocol
 
-/// Zerlegt einen aufgezeichneten Bytestrom in Nachrichten.
+/// Splits a recorded byte stream into messages.
 func decodeMessages(_ bytes: [UInt8], chunkSize: Int = .max) throws -> [ControlMessage] {
     var decoder = ControlFrameDecoder()
     var messages: [ControlMessage] = []
@@ -62,7 +62,7 @@ func serverSync(_ session: UInt32, welcome: String? = nil) -> ControlMessage {
     return .serverSync(m)
 }
 
-/// Typische Anmeldefolge: Wurzel, zwei Kanäle, ein Unterkanal, zwei Benutzer.
+/// Typical login sequence: root, two channels, one subchannel, two users.
 let basicLogin: [ControlMessage] = [
     channel(0, name: "Root"),
     channel(1, parent: 0, name: "Relais", position: 10),

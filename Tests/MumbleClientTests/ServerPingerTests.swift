@@ -6,9 +6,9 @@ import MumbleTransport
 import Testing
 @testable import MumbleClient
 
-@Suite("Server-Ping ohne Anmeldung")
+@Suite("Server ping without login")
 struct ServerPingerTests {
-    /// Beantwortet erweiterte Ping-Anfragen wie ein Server.
+    /// Answers extended ping requests like a server.
     private func answer(on transport: InMemoryDatagramTransport, format: UDPPacketFormat,
                         skip: Int = 0, delay: Duration = .zero) -> Task<Int, Never> {
         Task {
@@ -36,7 +36,7 @@ struct ServerPingerTests {
         let transport = InMemoryDatagramTransport()
         let server = answer(on: transport, format: .legacy, delay: .milliseconds(30))
         let info = try await ServerPinger.ping(using: transport, timeout: .seconds(2))
-        #expect(info.version == MumbleVersion(1, 5, 255))   // altes Format: Patch höchstens 255
+        #expect(info.version == MumbleVersion(1, 5, 255))   // legacy format: patch at most 255
         #expect(info.userCount == 7)
         #expect(info.maxUserCount == 100)
         #expect(info.maxBandwidthPerUser == 72_000)
@@ -44,7 +44,7 @@ struct ServerPingerTests {
         #expect(info.latencyMilliseconds < 1_000)
         #expect(await transport.isClosed)
         #expect(await server.value == 1)
-        // Anfrage: 4 Nullbytes und 8 Byte Zeitstempel.
+        // Request: 4 zero bytes and an 8-byte timestamp.
         let sent = await transport.sentDatagrams
         #expect(sent.first?.count == 12)
         #expect(sent.first?.prefix(4).allSatisfy { $0 == 0 } == true)

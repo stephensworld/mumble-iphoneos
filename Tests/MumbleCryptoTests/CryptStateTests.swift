@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Stephan Eichmeier, DL4STE
-// Copyright The Mumble Developers (Testfälle aus src/tests/TestCrypt)
+// Copyright The Mumble Developers (test cases from src/tests/TestCrypt)
 // SPDX-License-Identifier: BSD-3-Clause
 
 import Testing
@@ -9,9 +9,9 @@ private let rawKey: [UInt8] = Array(0x00...0x0f)
 private let fixedNonce: [UInt8] = [0xff, 0xee, 0xdd, 0xcc, 0xbb, 0xaa, 0x99, 0x88,
                                    0x77, 0x66, 0x55, 0x44, 0x33, 0x22, 0x11, 0x00]
 
-@Suite("AES-Blockfunktion")
+@Suite("AES block function")
 struct AESBlockTests {
-    /// FIPS-197, Anhang C.1.
+    /// FIPS-197, appendix C.1.
     @Test func fips197Vector() throws {
         let cipher = try #require(AESBlockCipher(key: rawKey))
         let plain = Block128(bytes: [0x00, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77,
@@ -38,7 +38,7 @@ struct AESBlockTests {
 
 @Suite("OCB2 (CryptState)")
 struct CryptStateTests {
-    /// Testvektoren aus draft-krovetz-ocb-00, wie im Desktop-Client.
+    /// Test vectors from draft-krovetz-ocb-00, as in the desktop client.
     @Test func testVectors() throws {
         let cipher = try #require(AESBlockCipher(key: rawKey))
 
@@ -70,7 +70,7 @@ struct CryptStateTests {
         }
     }
 
-    /// Abwehr des Angriffs aus eprint 2019/311, Abschnitt 4.1.
+    /// Defense against the attack from eprint 2019/311, section 4.1.
     @Test func xexStarAttack() throws {
         let cipher = try #require(AESBlockCipher(key: rawKey))
         var source = [UInt8](repeating: 0, count: 32)
@@ -85,13 +85,13 @@ struct CryptStateTests {
         for i in 0..<16 { forgedTag[i] = source[16 + i] ^ encrypted[16 + i] }
 
         let attackDec = CryptState.ocbDecrypt(Array(encrypted[0..<16]), nonce: fixedNonce, cipher: cipher)
-        // Der Angriff ist korrekt nachgebildet, wenn das gefälschte Tag passt …
+        // The attack is reproduced correctly if the forged tag matches …
         #expect(attackDec.tag.bytes == forgedTag)
-        // … und beide Seiten ihn erkennen.
+        // … and both sides detect it.
         #expect(!attackEnc.success)
         #expect(!attackDec.success)
 
-        // Standardverhalten: Bit kippen statt Fehler.
+        // Default behavior: flip a bit instead of failing.
         let enc = CryptState.ocbEncrypt(source, nonce: fixedNonce, cipher: cipher)
         let dec = CryptState.ocbDecrypt(enc.ciphertext, nonce: fixedNonce, cipher: cipher)
         #expect(enc.success && dec.success)
@@ -129,14 +129,14 @@ struct CryptStateTests {
 
         var crypted = try #require(enc.encrypt(secret))
         #expect(dec.decrypt(crypted) == secret)
-        // Dieselbe Nonce wird nicht noch einmal angenommen.
+        // The same nonce is not accepted again.
         #expect(dec.decrypt(crypted) == nil)
 
-        // Verlorene Pakete überbrücken.
+        // Bridge lost packets.
         for _ in 0..<16 { crypted = enc.encrypt(secret)! }
         #expect(dec.decrypt(crypted) != nil)
 
-        // Überlauf des untersten Nonce-Bytes.
+        // Wraparound of the lowest nonce byte.
         for _ in 0..<128 {
             dec.localStats.lost = 0
             for _ in 0..<15 { crypted = enc.encrypt(secret)! }
@@ -145,7 +145,7 @@ struct CryptStateTests {
         }
         #expect(enc.encryptIV == dec.decryptIV)
 
-        // Zu weit gelaufen.
+        // Ran too far ahead.
         for _ in 0..<257 { crypted = enc.encrypt(secret)! }
         #expect(dec.decrypt(crypted) == nil)
 
@@ -159,13 +159,13 @@ struct CryptStateTests {
         let (enc, dec) = pair()
         let secret = Array("abcdefghi".utf8) + [0]
 
-        // Rückwärts bis 30 Pakete, nicht weiter.
+        // Backwards up to 30 packets, not further.
         var crypted = (0..<128).map { _ in enc.encrypt(secret)! }
         for i in 0..<30 { #expect(dec.decrypt(crypted[127 - i]) != nil) }
         for i in 30..<128 { #expect(dec.decrypt(crypted[127 - i]) == nil) }
         for i in 0..<30 { #expect(dec.decrypt(crypted[127 - i]) == nil) }
 
-        // Wiederholungsangriff.
+        // Replay attack.
         crypted = (0..<512).map { _ in enc.encrypt(secret)! }
         for i in 0..<512 { #expect(dec.decrypt(crypted[i]) != nil) }
         for i in 0..<512 { #expect(dec.decrypt(crypted[i]) == nil) }
@@ -175,12 +175,12 @@ struct CryptStateTests {
         let (enc, dec) = pair()
         let packets = (0..<5).map { _ in enc.encrypt([1, 2, 3])! }
         #expect(dec.decrypt(packets[0]) != nil)
-        #expect(dec.decrypt(packets[2]) != nil)   // 1 fehlt
+        #expect(dec.decrypt(packets[2]) != nil)   // 1 is missing
         #expect(dec.localStats.lost == 1)
-        #expect(dec.decrypt(packets[1]) != nil)   // kommt verspätet
+        #expect(dec.decrypt(packets[1]) != nil)   // arrives late
         #expect(dec.localStats.late == 1)
-        // Wie im Desktop-Client wird `lost` nur verringert, solange der
-        // Zähler größer als die Korrektur ist.
+        // As in the desktop client, `lost` is only decreased as long as the
+        // counter is larger than the correction.
         #expect(dec.localStats.lost == 1)
         #expect(dec.localStats.good == 3)
     }

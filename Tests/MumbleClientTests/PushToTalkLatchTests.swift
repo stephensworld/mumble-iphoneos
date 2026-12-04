@@ -4,7 +4,7 @@
 import Testing
 @testable import MumbleClient
 
-@Suite("Sprechtaste aus mehreren Quellen")
+@Suite("Push-to-talk from several sources")
 struct PushToTalkLatchTests {
     private let t0 = ContinuousClock.now
 
@@ -32,7 +32,7 @@ struct PushToTalkLatchTests {
     @Test func shortcutStopsHeadsetTransmission() {
         var latch = PushToTalkLatch()
         latch.toggle(.headset, at: t0)
-        // Zweiter Auslöser aus anderer Quelle beendet, statt zu verdoppeln.
+        // A second trigger from another source ends it instead of doubling.
         #expect(latch.toggle(.shortcut, at: t0) == true)
         #expect(!latch.isActive)
     }
@@ -51,7 +51,7 @@ struct PushToTalkLatchTests {
         latch.press(.screen, at: t0)
         #expect(latch.toggle(.headset, at: t0) == false)
         #expect(latch.activeSources == [.screen, .headset])
-        // Loslassen am Bildschirm: Headset sendet weiter.
+        // Releasing on the screen: the headset keeps transmitting.
         #expect(latch.release(.screen) == false)
         #expect(latch.isActive)
     }

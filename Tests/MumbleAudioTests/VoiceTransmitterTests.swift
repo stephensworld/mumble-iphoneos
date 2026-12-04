@@ -15,7 +15,7 @@ private func states(_ events: [VoiceEncoder.Event]) -> [Bool] {
     events.compactMap { if case .transmitting(let t) = $0 { t } else { nil } }
 }
 
-@Suite("Sprachaktivierung")
+@Suite("Voice activation")
 struct VoiceActivityDetectorTests {
     @Test func levelOfFullScaleSineIsAboutMinus3dB() {
         #expect(abs(AudioLevel.dbfs(of: sine(frequency: 1000, samples: 480, amplitude: 1)) + 3.01) < 0.1)
@@ -26,14 +26,14 @@ struct VoiceActivityDetectorTests {
         var vad = VoiceActivityDetector(configuration: .init(threshold: -40, minimumSNR: 10, holdFrames: 5))
         for _ in 0..<50 { let r1 = vad.process(sine(frequency: 300, samples: 480, amplitude: 0.001)); #expect(!r1) }
         let r2 = vad.process(sine(frequency: 300, samples: 480, amplitude: 0.3)); #expect(r2)
-        // Haltezeit: noch 5 Frames aktiv, dann aus.
+        // Hold time: still active for 5 frames, then off.
         for _ in 0..<5 { let r3 = vad.process(silence(480)); #expect(r3) }
         let r4 = vad.process(silence(480)); #expect(!r4)
     }
 
     @Test func requiresDistanceToNoiseFloor() {
-        // Lautes Rauschen knapp über der Schwelle: nach Anpassung des
-        // Grundrauschens zählt nur, was deutlich darüber liegt.
+        // Loud noise just above the threshold: after the noise floor has
+        // adapted, only what lies clearly above it counts.
         var vad = VoiceActivityDetector(configuration: .init(threshold: -50, minimumSNR: 10, holdFrames: 0))
         let noise = sine(frequency: 50, samples: 480, amplitude: 0.005)   // ≈ -49 dBFS
         var detected = 0
@@ -51,7 +51,7 @@ struct VoiceActivityDetectorTests {
         let hum = sine(frequency: 100, samples: 480, amplitude: 0.1)
         let r5 = vad.process(hum); #expect(r5)
         var last = true
-        for _ in 0..<12_000 { last = vad.process(hum) }   // 2 Minuten
+        for _ in 0..<12_000 { last = vad.process(hum) }   // 2 minutes
         #expect(!last)
     }
 
@@ -62,11 +62,11 @@ struct VoiceActivityDetectorTests {
     }
 }
 
-@Suite("Senden: Kodieren und Paketieren")
+@Suite("Transmitting: encoding and packetizing")
 struct VoiceEncoderTests {
     @Test func pushToTalkProducesNumberedPacketsAndTerminator() throws {
         let encoder = try VoiceEncoder(settings: .init(mode: .pushToTalk, framesPerPacket: 2))
-        // Ohne Taste nichts.
+        // Nothing without the button.
         #expect(encoder.process(sine(frequency: 440, samples: 4_800)).isEmpty)
         encoder.pushToTalk = true
         var events = encoder.process(sine(frequency: 440, samples: 9_600, offset: 4_800))   // 200 ms
@@ -76,7 +76,7 @@ struct VoiceEncoderTests {
         #expect(states(events) == [true, false])
         let sent = packets(events)
         #expect(sent.count == 11)
-        // Frame-Nummern in 10-ms-Schritten, je Paket zwei weiter.
+        // Frame numbers in 10 ms steps, two further per packet.
         let numbers = sent.map(\.frameNumber)
         #expect(numbers == Array(stride(from: numbers[0], to: numbers[0] + 22, by: 2)))
         #expect(numbers[0] == 10)
@@ -103,14 +103,14 @@ struct VoiceEncoderTests {
     @Test func terminatorIsPaddedAndCountedLikeDesktop() throws {
         let encoder = try VoiceEncoder(settings: .init(mode: .pushToTalk, framesPerPacket: 4))
         encoder.pushToTalk = true
-        var events = encoder.process(sine(frequency: 440, samples: 480 * 5))   // 1 Paket + 1 Frame
+        var events = encoder.process(sine(frequency: 440, samples: 480 * 5))   // 1 packet + 1 frame
         encoder.pushToTalk = false
         events += encoder.process(sine(frequency: 440, samples: 480))
         let sent = packets(events)
         #expect(sent.map(\.frameNumber) == [0, 4])
         #expect(sent[1].isTerminator)
         #expect(OpusDecoder.sampleCount(of: sent[1].payload) == 1_920)
-        // Die Auffüllung zählt mit: nächster Beginn ohne Überlappung.
+        // The padding counts: the next start without overlap.
         encoder.pushToTalk = true
         let next = packets(encoder.process(sine(frequency: 440, samples: 480 * 4)))
         #expect(next.first?.frameNumber == 8)
@@ -126,7 +126,7 @@ struct VoiceEncoderTests {
         events += encoder.process(silence(480 * 30))
         #expect(states(events) == [true, false])
         let sent = packets(events)
-        // 20 Frames Sprache + 10 Haltezeit + 1 Endframe (aufgefüllt auf 2).
+        // 20 frames of speech + 10 hold time + 1 end frame (padded to 2).
         #expect(sent.count == 16)
         #expect(sent.last?.isTerminator == true)
     }
@@ -198,7 +198,7 @@ struct VoiceEncoderTests {
     }
 
     @Test func networkBandwidthMatchesDesktopFormula() {
-        // 40 kbit/s, 20 ms: (20+8+4+1+2+2) Byte * 50 Pakete * 8 Bit.
+        // 40 kbit/s, 20 ms: (20+8+4+1+2+2) bytes * 50 packets * 8 bits.
         #expect(TransmitSettings.networkBandwidth(bitrate: 40_000, framesPerPacket: 2, tunnel: false) == 54_800)
         #expect(TransmitSettings.networkBandwidth(bitrate: 40_000, framesPerPacket: 2, tunnel: true) == 59_600)
         #expect(TransmitSettings.networkBandwidth(bitrate: 24_000, framesPerPacket: 4, tunnel: false) == 31_800)
@@ -206,12 +206,12 @@ struct VoiceEncoderTests {
 
     @Test func bandwidthLimitLowersBitrateAndLengthensPackets() {
         let settings = TransmitSettings(bitrate: 40_000, framesPerPacket: 2)
-        // Ohne oder mit großzügiger Grenze unverändert.
+        // Unchanged without a limit or with a generous one.
         #expect(settings.limited(toBandwidth: nil, tunnel: false) == settings.normalized)
         #expect(settings.limited(toBandwidth: 0, tunnel: true) == settings.normalized)
         #expect(settings.limited(toBandwidth: 72_000, tunnel: true) == settings.normalized)
 
-        // 32 kbit/s: 40-ms-Pakete, Bitrate auf 24 kbit/s (UDP) bzw. 21 kbit/s (Tunnel).
+        // 32 kbit/s: 40 ms packets, bitrate down to 24 kbit/s (UDP) or 21 kbit/s (tunnel).
         let udp = settings.limited(toBandwidth: 32_000, tunnel: false)
         #expect(udp.framesPerPacket == 4)
         #expect(udp.bitrate == 24_000)
@@ -223,16 +223,16 @@ struct VoiceEncoderTests {
                                                       tunnel: tunnel) <= 32_000)
         }
 
-        // 10 ms bei 64 kbit/s: erst 20 ms, dann Bitrate senken.
+        // 10 ms at 64 kbit/s: first 20 ms, then lower the bitrate.
         let short = TransmitSettings(bitrate: 64_000, framesPerPacket: 1).limited(toBandwidth: 64_000, tunnel: false)
         #expect(short.framesPerPacket == 2)
         #expect(short.bitrate == 49_000)
 
-        // Nie unter 8 kbit/s, auch wenn die Grenze dann überschritten wird.
+        // Never below 8 kbit/s, even if the limit is then exceeded.
         let tiny = settings.limited(toBandwidth: 10_000, tunnel: false)
         #expect(tiny.bitrate == TransmitSettings.minimumLimitedBitrate)
         #expect(tiny.framesPerPacket == 4)
-        // Eine eingestellte kleinere Bitrate bleibt.
+        // A lower configured bitrate stays.
         #expect(TransmitSettings(bitrate: 6_000).limited(toBandwidth: 10_000, tunnel: false).bitrate == 6_000)
     }
 
@@ -249,11 +249,11 @@ struct VoiceEncoderTests {
         let sent = packets(encoder.process(sine(frequency: 440, samples: 480 * 40)))
         #expect(sent.count == 10)
         #expect(sent.allSatisfy { OpusDecoder.sampleCount(of: $0.payload) == 1_920 })
-        // Die Nutzlast folgt der gesenkten Bitrate (400 ms Audio, VBR-Spielraum).
+        // The payload follows the lowered bitrate (400 ms of audio, VBR headroom).
         let payloadBytes = sent.reduce(0) { $0 + $1.payload.count }
         #expect(payloadBytes * 8 * 10 / 4 <= 21_000 * 13 / 10)
 
-        // Neue Einstellungen werden wieder begrenzt; ohne Grenze gilt die eingestellte Rate.
+        // New settings are limited again; without a limit the configured rate applies.
         encoder.update(.init(mode: .continuous, bitrate: 64_000, framesPerPacket: 2))
         #expect(encoder.effectiveSettings.bitrate == 21_000)
         encoder.setBandwidthLimit(nil)
@@ -269,7 +269,7 @@ struct VoiceEncoderTests {
             out += try decoder.decode(packet.payload)
         }
         #expect(out.count == 48_000)
-        // Nach dem Einschwingen nahe am Original (Effektivwert 0,354).
+        // After settling, close to the original (RMS 0.354).
         let rms = (out[4_800...].reduce(0) { $0 + $1 * $1 } / Float(out.count - 4_800)).squareRoot()
         #expect(abs(rms - 0.354) < 0.05)
     }
@@ -290,7 +290,7 @@ struct VoiceEncoderTests {
                     #expect(bytes[0] == AudioCodec.opus.rawValue << 5)
                 }
                 guard case .audio(let decoded)? = server.decode(bytes) else {
-                    Issue.record("\(format): nicht dekodierbar")
+                    Issue.record("\(format): not decodable")
                     continue
                 }
                 #expect(decoded.frameNumber == packet.frameNumber)
@@ -302,7 +302,7 @@ struct VoiceEncoderTests {
     }
 }
 
-@Suite("Senden: threadsichere Hülle")
+@Suite("Transmitting: thread-safe wrapper")
 struct VoiceTransmitterTests {
     @Test func deliversPacketsAndStatesThroughStreams() async throws {
         let transmitter = try VoiceTransmitter(settings: .init(mode: .pushToTalk))
@@ -344,7 +344,7 @@ struct VoiceTransmitterTests {
 }
 
 private extension Array where Element == Int {
-    /// Wiederholt die Größen, bis zusammen `total` erreicht ist.
+    /// Repeats the sizes until `total` is reached in sum.
     func cycled(until total: Int) -> [Int] {
         var result: [Int] = []
         var sum = 0

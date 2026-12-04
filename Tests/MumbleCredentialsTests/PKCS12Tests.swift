@@ -33,8 +33,8 @@ struct PKCS12Tests {
         #expect(throws: PKCS12Error.malformed) { try PKCS12.parse(Data([0x30, 0x03, 0x02, 0x01]), password: "") }
     }
 
-    /// Testvektor für die PKCS#12-Schlüsselableitung (SHA-1, ID 1), wie er
-    /// in den Tests von BouncyCastle und OpenSSL verwendet wird.
+    /// Test vector for the PKCS#12 key derivation (SHA-1, ID 1), as used
+    /// in the tests of BouncyCastle and OpenSSL.
     @Test func keyDerivationVector() {
         let key = PKCS12.deriveKey(Insecure.SHA1.self, password: "smeg",
                                    salt: [0x0A, 0x58, 0xCF, 0x64, 0x53, 0x0D, 0x82, 0x3F],
@@ -55,7 +55,7 @@ struct PKCS12Tests {
         #expect(pem.contains("friendlyName: Mumble"))
         #expect(pem.contains(String(decoding: OpenSSL.pem(Self.material.certificate, label: "CERTIFICATE"), as: UTF8.self)))
 
-        // Standardparameter: 600 000 Iterationen, 16 Byte MAC-Salz.
+        // Default parameters: 600,000 iterations, 16-byte MAC salt.
         let (info, _) = try OpenSSL.run(["pkcs12", "-in", "id.p12", "-passin", "pass:geheim", "-info", "-noout"],
                                         files: ["id.p12": data])
         #expect(info.status == 0, "\(info.output)")
@@ -70,7 +70,7 @@ struct PKCS12Tests {
 
     @Test(.enabled(if: OpenSSL.isAvailable))
     func readsOpenSSLExport() throws {
-        // So exportiert auch der Desktop-Client mit OpenSSL 3 (PBES2, AES-256).
+        // This is also how the desktop client exports with OpenSSL 3 (PBES2, AES-256).
         let files = [
             "cert.pem": OpenSSL.pem(Self.material.certificate, label: "CERTIFICATE"),
             "key.pem": OpenSSL.pem(Self.material.privateKey, label: "RSA PRIVATE KEY"),
@@ -83,23 +83,23 @@ struct PKCS12Tests {
         #expect(try PKCS12.parse(data, password: "73") == Self.material)
         #expect(throws: PKCS12Error.wrongPassword) { try PKCS12.parse(data, password: "74") }
 
-        // MAC mit SHA-1 und AES-128 wie ältere Programme.
+        // MAC with SHA-1 and AES-128 like older programs.
         let (sha1Result, sha1Out) = try OpenSSL.run(["pkcs12", "-export", "-in", "cert.pem", "-inkey", "key.pem",
                                                      "-macalg", "sha1", "-certpbe", "AES-128-CBC", "-keypbe", "AES-128-CBC",
                                                      "-passout", "pass:x", "-out", "out"], files: files)
         #expect(sha1Result.status == 0, "\(sha1Result.output)")
         #expect(try PKCS12.parse(try #require(sha1Out), password: "x") == Self.material)
 
-        // Unverschlüsseltes Zertifikat.
+        // Unencrypted certificate.
         let (plainResult, plainOut) = try OpenSSL.run(["pkcs12", "-export", "-in", "cert.pem", "-inkey", "key.pem",
                                                        "-certpbe", "NONE", "-passout", "pass:x", "-out", "out"], files: files)
         #expect(plainResult.status == 0, "\(plainResult.output)")
         #expect(try PKCS12.parse(try #require(plainOut), password: "x") == Self.material)
     }
 
-    // MARK: Präparierte Dateien (Fuzz-Fälle aus der Abnahme)
+    // MARK: Crafted files (fuzz cases from the review)
 
-    /// Minimale PFX mit einem verschlüsselten Schlüssel-Bag, wahlweise mit MAC.
+    /// Minimal PFX with an encrypted key bag, optionally with a MAC.
     static func craftedPFX(iterations: Int, withMAC: Bool = false, macIterations: Int = 1) -> Data {
         let algorithm = DER.sequence([
             DER.oid(.pbes2),
@@ -125,7 +125,7 @@ struct PKCS12Tests {
     }
 
     @Test func hugePBKDF2IterationsAreRejected() {
-        // ≥ 2³² ließ swift-crypto abstürzen.
+        // ≥ 2³² made swift-crypto crash.
         for iterations in [0, PKCS12.supportedIterations.upperBound + 1, 1 << 32, Int.max] {
             #expect(throws: PKCS12Error.unsupportedIterationCount(iterations)) {
                 try PKCS12.parse(Self.craftedPFX(iterations: iterations), password: "")
@@ -151,7 +151,7 @@ struct PKCS12Tests {
     }
 
     @Test func deeplyNestedOctetStringIsMalformed() {
-        // Konstruierter OCTET STRING mit 200 000 Ebenen: früher Stapelüberlauf.
+        // Constructed OCTET STRING with 200,000 levels: used to overflow the stack.
         for depth in [33, 1_000, 200_000] {
             let inner = DERTests.nested(tag: DER.Tag.octetString | 0x20, depth: depth, around: [0x04, 0x00])
             let pfx = DER.sequence([DER.integer(3), DER.sequence([DER.oid(.pkcs7Data), DER.explicit(0, inner)])])
@@ -176,9 +176,9 @@ struct PKCS12Tests {
         }
     }
 
-    // MARK: Integritätsprüfung
+    // MARK: Integrity check
 
-    /// Entfernt den MAC (drittes Element der PFX).
+    /// Removes the MAC (third element of the PFX).
     static func withoutMAC(_ data: Data) throws -> Data {
         let top = try DER.parse(data).children()
         return Data(DER.sequence([top[0].encoded, top[1].encoded]))

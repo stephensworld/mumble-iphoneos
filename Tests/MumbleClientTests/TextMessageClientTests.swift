@@ -8,7 +8,7 @@ import MumbleTransport
 import Testing
 @testable import MumbleClient
 
-@Suite("Client: Textnachrichten, Beschreibungen, Registrieren")
+@Suite("Client: text messages, descriptions, registering")
 struct TextMessageClientTests {
     private func connectedClient(messageLength: UInt32? = nil) async throws -> (MumbleClient, InMemoryTransport) {
         let transport = InMemoryTransport()
@@ -42,7 +42,7 @@ struct TextMessageClientTests {
         return (client, transport)
     }
 
-    /// Liest gesendete Nachrichten, bis `count` passende da sind.
+    /// Reads sent messages until `count` matching ones are there.
     private func sent<T: Sendable>(_ transport: InMemoryTransport, count: Int = 1,
                                    _ extract: @Sendable (ControlMessage) -> T?) async throws -> [T] {
         var decoder = ControlFrameDecoder()
@@ -81,7 +81,7 @@ struct TextMessageClientTests {
         let (client, _) = try await connectedClient(messageLength: 10)
         await #expect(throws: ClientError.emptyMessage) { try await client.sendTextMessage("  \n", to: .channel(0)) }
         await #expect(throws: ClientError.messageTooLong(limit: 10)) {
-            try await client.sendTextMessage("viel zu lange Nachricht", to: .channel(0))
+            try await client.sendTextMessage("much too long message", to: .channel(0))
         }
         try await client.sendTextMessage("kurz", to: .channel(0))
         await client.disconnect()
