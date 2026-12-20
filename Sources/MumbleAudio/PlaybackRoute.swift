@@ -16,6 +16,17 @@ public enum PlaybackRoute: String, CaseIterable, Sendable, Equatable {
     /// Wired headphones, USB, AirPlay, CarPlay and everything else.
     case wired
 
+    /// Level in dB at 100 % of the slider. The built-in outputs are much
+    /// quieter than the others, so they get make-up gain in front of the
+    /// limiter; a Bluetooth hand-free speaker overdrives already at 0 dB.
+    public var topDecibels: Double {
+        switch self {
+        case .bluetooth: 0
+        case .speaker, .receiver: 18
+        case .wired: 6
+        }
+    }
+
     /// Slider position (see `PlaybackVolume`) until the user changes it.
     public var defaultLevel: Double {
         switch self {
@@ -74,8 +85,8 @@ public struct PlaybackLevels: Sendable, Equatable {
         set { levels[route] = min(1, max(0, newValue)) }
     }
 
-    /// Linear gain for a route (see `PlaybackVolume.gain(forLevel:)`).
-    public func gain(for route: PlaybackRoute) -> Double {
-        PlaybackVolume.gain(forLevel: self[route])
+    /// Boost and attenuation for a route (see `PlaybackVolume.gain(forLevel:route:)`).
+    public func gain(for route: PlaybackRoute) -> PlaybackGain {
+        PlaybackVolume.gain(forLevel: self[route], route: route)
     }
 }

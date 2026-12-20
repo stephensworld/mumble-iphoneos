@@ -2186,12 +2186,12 @@
         }
       }
     },
-    "The volume is kept separately for Bluetooth, speaker, receiver and headphones (wired, USB and others); the slider sets the one of the current output, which applies whenever audio goes there. It follows a decibel scale: 100 % is full level, 50 % is −26 dB. A limiter keeps several speakers at once from overdriving. Echo cancellation and recording method take effect on the next connection, the speaker setting immediately. Without low latency, a tap with a buffer of about 100 ms is used." : {
+    "The volume is kept separately for Bluetooth, speaker, receiver and headphones (wired, USB and others); the slider sets the one of the current output, which applies whenever audio goes there. It follows a decibel scale over 52 dB: on the speaker and receiver 100 % is +18 dB (50 % is −8 dB), on headphones +6 dB, on Bluetooth 0 dB. A limiter keeps the boost and several speakers at once from overdriving; above about 65 % on the speaker it compresses. Echo cancellation and recording method take effect on the next connection, the speaker setting immediately. Without low latency, a tap with a buffer of about 100 ms is used." : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Die Lautstärke wird getrennt für Bluetooth, Lautsprecher, Hörmuschel und Kopfhörer (kabelgebunden, USB und andere) gespeichert; der Regler stellt die des aktuellen Ausgangs ein, die immer gilt, wenn der Ton dorthin geht. Sie folgt einer Dezibel-Skala: 100 % ist voller Pegel, 50 % sind −26 dB. Ein Begrenzer verhindert Übersteuerung, wenn mehrere gleichzeitig sprechen. Echounterdrückung und Aufnahmeart wirken beim nächsten Verbinden, der Lautsprecher sofort. Ohne geringe Latenz wird ein Tap mit etwa 100 ms Puffer verwendet."
+            "value" : "Die Lautstärke wird getrennt für Bluetooth, Lautsprecher, Hörmuschel und Kopfhörer (kabelgebunden, USB und andere) gespeichert; der Regler stellt die des aktuellen Ausgangs ein, die immer gilt, wenn der Ton dorthin geht. Sie folgt einer Dezibel-Skala über 52 dB: bei Lautsprecher und Hörmuschel sind 100 % +18 dB (50 % sind −8 dB), bei Kopfhörern +6 dB, bei Bluetooth 0 dB. Ein Begrenzer verhindert Übersteuerung durch die Verstärkung und wenn mehrere gleichzeitig sprechen; über etwa 65 % am Lautsprecher komprimiert er. Echounterdrückung und Aufnahmeart wirken beim nächsten Verbinden, der Lautsprecher sofort. Ohne geringe Latenz wird ein Tap mit etwa 100 ms Puffer verwendet."
           }
         }
       }

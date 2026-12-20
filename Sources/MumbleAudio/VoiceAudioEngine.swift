@@ -10,7 +10,8 @@ import os
 ///
 /// **Playback:** Every speaker gets its own `AVAudioPlayerNode`. A
 /// playback mixer sums them, Apple's peak limiter keeps the sum below full
-/// scale, and the `mainMixerNode` applies the volume after it (players →
+/// scale (with the make-up gain of quiet outputs as its pre-gain), and the
+/// `mainMixerNode` applies the attenuation after it (players →
 /// playback mixer → limiter → main mixer, all 48 kHz mono up to the main
 /// mixer). The frames already arrive at the right pace from the
 /// `VoiceReceiver`; here they are only scheduled.
@@ -285,7 +286,7 @@ public actor VoiceAudioEngine {
     }
 
     /// Volume per kind of output as slider positions (see `PlaybackVolume`),
-    /// applied after the limiter; the one of the current output takes
+    /// boost as limiter pre-gain, attenuation after the limiter; the one of the current output takes
     /// effect immediately, the others on the next route change.
     public func setPlaybackLevels(_ levels: PlaybackLevels) {
         self.levels = levels
@@ -310,7 +311,17 @@ public actor VoiceAudioEngine {
         // Before the start the mixer is not touched: creating it would
         // connect it with the format of a session that is not configured
         // yet. `startEngine` applies the volume.
-        if engine.isRunning { engine.mainMixerNode.outputVolume = Float(levels.gain(for: route)) }
+        if engine.isRunning { applyPlaybackGain(levels.gain(for: route)) }
+    }
+
+    /// Boost as pre-gain of the limiter, so that it catches the boosted
+    /// peaks, attenuation as volume of the main mixer after it. Without a
+    /// limiter there is no boost (it would clip).
+    private func applyPlaybackGain(_ gain: PlaybackGain) {
+        if let playbackLimiter {
+            Self.configure(playbackLimiter, preGainDecibels: gain.boostDecibels)
+        }
+        engine.mainMixerNode.outputVolume = Float(gain.attenuation)
     }
 
     /// Kind of output the playback will go to, also without a session (see
@@ -863,15 +874,32 @@ public actor VoiceAudioEngine {
         return mixer
     }
 
-    /// Apple's peak limiter (default settings); `nil` if the system does
-    /// not provide it.
+    /// Apple's peak limiter, set up for speech (see `configure`); `nil` if
+    /// the system does not provide it.
     nonisolated static func makePeakLimiter() -> AVAudioUnitEffect? {
         var description = AudioComponentDescription(componentType: kAudioUnitType_Effect,
                                                     componentSubType: kAudioUnitSubType_PeakLimiter,
                                                     componentManufacturer: kAudioUnitManufacturer_Apple,
                                                     componentFlags: 0, componentFlagsMask: 0)
         guard AudioComponentFindNext(nil, &description) != nil else { return nil }
-        return AVAudioUnitEffect(audioComponentDescription: description)
+        let limiter = AVAudioUnitEffect(audioComponentDescription: description)
+        configure(limiter, preGainDecibels: 0)
+        return limiter
+    }
+
+    /// Attack 30 ms and release 60 ms (the maxima of the unit): measured
+    /// offline, shorter attack times make the unit reduce far more than
+    /// needed under sustained overdrive (a sine 18 dB over full scale comes
+    /// out at 0.09 with 5 ms, at 0.67 with 30 ms), so boosted speech would
+    /// get quieter instead of louder; onsets stay below full scale anyway. `preGainDecibels` is the
+    /// make-up gain in front of the limiting (unit range −40…+40 dB).
+    /// Set completely every time, also after the unit was reinitialized.
+    nonisolated static func configure(_ limiter: AVAudioUnitEffect, preGainDecibels: Double) {
+        let unit = limiter.audioUnit
+        AudioUnitSetParameter(unit, kLimiterParam_AttackTime, kAudioUnitScope_Global, 0, 0.03, 0)
+        AudioUnitSetParameter(unit, kLimiterParam_DecayTime, kAudioUnitScope_Global, 0, 0.06, 0)
+        AudioUnitSetParameter(unit, kLimiterParam_PreGain, kAudioUnitScope_Global, 0,
+                              AudioUnitParameterValue(min(40, max(-40, preGainDecibels))), 0)
     }
 
     // MARK: Internal: notifications

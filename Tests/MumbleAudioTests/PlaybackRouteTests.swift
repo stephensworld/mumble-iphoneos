@@ -40,8 +40,9 @@ struct PlaybackRouteTests {
         #expect(PlaybackRoute.wired.defaultLevel == 0.75)
         let levels = PlaybackLevels()
         for route in PlaybackRoute.allCases { #expect(levels[route] == route.defaultLevel) }
-        #expect(levels.gain(for: .speaker) == 1)
-        #expect(abs(levels.gain(for: .bluetooth) - PlaybackVolume.gain(forLevel: 0.5)) < 1e-12)
+        #expect(levels.gain(for: .speaker) == PlaybackGain(boostDecibels: 18, attenuation: 1))
+        #expect(levels.gain(for: .bluetooth).boostDecibels == 0)
+        #expect(abs(levels.gain(for: .bluetooth).attenuation - PlaybackVolume.gain(forLevel: 0.5)) < 1e-12)
     }
 
     @Test func levelsAreSeparateAndLimited() {
@@ -53,7 +54,71 @@ struct PlaybackRouteTests {
         #expect(levels[.speaker] == 0.8)
         #expect(levels[.wired] == 1)
         #expect(levels[.receiver] == 0)
-        #expect(levels.gain(for: .receiver) == 0)
+        #expect(levels.gain(for: .receiver) == .silence)
         #expect(PlaybackLevels([.speaker: 7])[.speaker] == 1)
+    }
+
+    @Test func topOfTheSliderPerRoute() {
+        #expect(PlaybackRoute.speaker.topDecibels == 18)
+        #expect(PlaybackRoute.receiver.topDecibels == 18)
+        #expect(PlaybackRoute.wired.topDecibels == 6)
+        #expect(PlaybackRoute.bluetooth.topDecibels == 0)
+    }
+
+    @Test func decibelsKeepTheSpan() {
+        for route in PlaybackRoute.allCases {
+            let top = route.topDecibels
+            #expect(PlaybackVolume.decibels(forLevel: 1, route: route) == top)
+            #expect(abs(PlaybackVolume.decibels(forLevel: 0.5, route: route)! - (top - 26)) < 1e-9)
+            #expect(PlaybackVolume.decibels(forLevel: 0, route: route) == nil)
+            #expect(PlaybackVolume.decibels(forLevel: 1.5, route: route) == top)
+        }
+        #expect(abs(PlaybackVolume.decibels(forLevel: 0.5, route: .speaker)! - -8) < 1e-9)
+    }
+
+    @Test func splitIntoBoostAndAttenuation() {
+        let full = PlaybackVolume.gain(forLevel: 1, route: .speaker)
+        #expect(full == PlaybackGain(boostDecibels: 18, attenuation: 1))
+
+        // 75 % on the speaker: +5 dB, all of it boost.
+        let boosted = PlaybackVolume.gain(forLevel: 0.75, route: .speaker)
+        #expect(abs(boosted.boostDecibels - 5) < 1e-9)
+        #expect(boosted.attenuation == 1)
+
+        // 50 % on the speaker: −8 dB, all of it attenuation.
+        let attenuated = PlaybackVolume.gain(forLevel: 0.5, route: .speaker)
+        #expect(attenuated.boostDecibels == 0)
+        #expect(abs(attenuated.decibels - -8) < 1e-9)
+
+        // Bluetooth never gets boost.
+        for step in 1...100 {
+            let gain = PlaybackVolume.gain(forLevel: Double(step) / 100, route: .bluetooth)
+            #expect(gain.boostDecibels == 0)
+            #expect(gain.attenuation <= 1)
+            #expect(abs(gain.attenuation - PlaybackVolume.gain(forLevel: Double(step) / 100)) < 1e-12)
+        }
+
+        // Wired at 100 %: +6 dB boost.
+        #expect(PlaybackVolume.gain(forLevel: 1, route: .wired) == PlaybackGain(boostDecibels: 6, attenuation: 1))
+
+        #expect(PlaybackVolume.gain(forLevel: 0, route: .speaker) == .silence)
+        #expect(PlaybackGain.silence.decibels == -.infinity)
+    }
+
+    @Test func splitIsContinuousAndMonotonic() {
+        for route in PlaybackRoute.allCases {
+            var previous = -Double.infinity
+            for step in 1...100 {
+                let level = Double(step) / 100
+                let gain = PlaybackVolume.gain(forLevel: level, route: route)
+                #expect(gain.boostDecibels >= 0)
+                #expect(gain.attenuation > 0 && gain.attenuation <= 1)
+                // Boost only once attenuation is gone.
+                #expect(gain.boostDecibels == 0 || gain.attenuation == 1)
+                #expect(abs(gain.decibels - PlaybackVolume.decibels(forLevel: level, route: route)!) < 1e-9)
+                #expect(gain.decibels > previous)
+                previous = gain.decibels
+            }
+        }
     }
 }
