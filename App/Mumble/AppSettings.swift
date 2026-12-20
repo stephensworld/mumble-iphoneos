@@ -11,6 +11,8 @@ enum AppSettings {
         static let transmitMode = "transmitMode"
         static let bitrateKbps = "bitrateKbps"
         static let packetMilliseconds = "packetMilliseconds"
+        /// Slider position 0…1 on a decibel scale (see `TransmitVolume`).
+        static let transmitVolumeLevel = "transmitVolumeLevel"
         static let vadThreshold = "vadThreshold"
         static let vadHoldMilliseconds = "vadHoldMilliseconds"
         static let voiceProcessing = "voiceProcessing"
@@ -31,6 +33,7 @@ enum AppSettings {
         static let transmitMode = TransmitMode.pushToTalk.rawValue
         static let bitrateKbps = 40
         static let packetMilliseconds = 20
+        static let transmitVolumeLevel = TransmitVolume.defaultLevel
         static let vadThreshold = -40.0
         static let vadHoldMilliseconds = 300
         static let voiceProcessing = true
@@ -65,7 +68,8 @@ enum AppSettings {
             bitrate: value(Key.bitrateKbps, Default.bitrateKbps) * 1_000,
             framesPerPacket: max(1, value(Key.packetMilliseconds, Default.packetMilliseconds) / 10),
             voiceActivation: .init(threshold: Float(value(Key.vadThreshold, Default.vadThreshold)), minimumSNR: 10,
-                                   holdFrames: max(0, value(Key.vadHoldMilliseconds, Default.vadHoldMilliseconds) / 10))
+                                   holdFrames: max(0, value(Key.vadHoldMilliseconds, Default.vadHoldMilliseconds) / 10)),
+            inputGain: Float(TransmitVolume.gain(forLevel: value(Key.transmitVolumeLevel, Default.transmitVolumeLevel)))
         )
     }
 

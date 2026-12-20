@@ -13,6 +13,7 @@ struct SettingsView: View {
     @AppStorage(AppSettings.Key.transmitMode) private var transmitMode = AppSettings.Default.transmitMode
     @AppStorage(AppSettings.Key.bitrateKbps) private var bitrateKbps = AppSettings.Default.bitrateKbps
     @AppStorage(AppSettings.Key.packetMilliseconds) private var packetMilliseconds = AppSettings.Default.packetMilliseconds
+    @AppStorage(AppSettings.Key.transmitVolumeLevel) private var transmitVolume = AppSettings.Default.transmitVolumeLevel
     @AppStorage(AppSettings.Key.vadThreshold) private var vadThreshold = AppSettings.Default.vadThreshold
     @AppStorage(AppSettings.Key.vadHoldMilliseconds) private var vadHoldMilliseconds = AppSettings.Default.vadHoldMilliseconds
     @AppStorage(AppSettings.Key.voiceProcessing) private var voiceProcessing = AppSettings.Default.voiceProcessing
@@ -33,6 +34,11 @@ struct SettingsView: View {
                         Text("Voice Activation").tag(TransmitMode.voiceActivation.rawValue)
                         Text("Continuous").tag(TransmitMode.continuous.rawValue)
                     }
+                    VStack(alignment: .leading) {
+                        Text("Transmit Volume \(Int((transmitVolume * 100).rounded())) %")
+                        Slider(value: $transmitVolume, in: 0...1, step: 0.01)
+                            .accessibilityLabel("Transmit Volume")
+                    }
                     Picker("Bitrate", selection: $bitrateKbps) {
                         ForEach(AppSettings.bitrates, id: \.self) { Text(verbatim: "\($0) kbit/s").tag($0) }
                     }
@@ -48,7 +54,7 @@ struct SettingsView: View {
                 } header: {
                     Text("Transmitting")
                 } footer: {
-                    Text("If bitrate and packet overhead exceed the server limit, packets get longer and the bitrate drops automatically.")
+                    Text("Transmit volume: 50 % = unchanged level, 30 % is −9.6 dB, 100 % is +24 dB, 0 % sends silence; takes effect immediately, also for voice activation. If bitrate and packet overhead exceed the server limit, packets get longer and the bitrate drops automatically.")
                 }
 
                 Section {
@@ -137,6 +143,7 @@ struct SettingsView: View {
             .onChange(of: transmitMode) { model.settingsChanged() }
             .onChange(of: bitrateKbps) { model.settingsChanged() }
             .onChange(of: packetMilliseconds) { model.settingsChanged() }
+            .onChange(of: transmitVolume) { model.settingsChanged() }
             .onChange(of: vadThreshold) { model.settingsChanged() }
             .onChange(of: vadHoldMilliseconds) { model.settingsChanged() }
             .onChange(of: playbackVolume) { model.settingsChanged() }

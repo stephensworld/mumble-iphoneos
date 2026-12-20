@@ -1002,16 +1002,6 @@
         }
       }
     },
-    "If bitrate and packet overhead exceed the server limit, packets get longer and the bitrate drops automatically." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Liegen Bitrate und Paket-Overhead über der Grenze des Servers, werden Pakete länger und die Bitrate sinkt automatisch."
-          }
-        }
-      }
-    },
     "Import" : {
       "localizations" : {
         "de" : {
@@ -2247,12 +2237,42 @@
         }
       }
     },
+    "Transmit Volume" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sendelautstärke"
+          }
+        }
+      }
+    },
+    "Transmit Volume %lld %%" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sendelautstärke %lld %%"
+          }
+        }
+      }
+    },
     "Transmit mode is not “Push to Talk”" : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Sendemodus ist nicht „Sprechtaste“"
+          }
+        }
+      }
+    },
+    "Transmit volume: 50 % = unchanged level, 30 % is −9.6 dB, 100 % is +24 dB, 0 % sends silence; takes effect immediately, also for voice activation. If bitrate and packet overhead exceed the server limit, packets get longer and the bitrate drops automatically." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sendelautstärke: 50 % = unveränderter Pegel, 30 % sind −9,6 dB, 100 % sind +24 dB, 0 % sendet Stille; wirkt sofort, auch auf die Sprachaktivierung. Liegen Bitrate und Paket-Overhead über der Grenze des Servers, werden Pakete länger und die Bitrate sinkt automatisch."
           }
         }
       }

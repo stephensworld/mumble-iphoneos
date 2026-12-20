@@ -28,15 +28,22 @@ public struct TransmitSettings: Sendable, Equatable {
     /// Target of the packets: 0 = own channel, 1…30 = whisper target
     /// (`VoiceTarget`), 31 = server loopback.
     public var target: UInt32
+    /// Linear gain for the microphone signal before voice activation and
+    /// encoder (1: unchanged, 0: silence); see `TransmitVolume`.
+    public var inputGain: Float
+
+    /// Largest permitted `inputGain` (+24 dB).
+    public static let maxInputGain: Float = 16
 
     public init(mode: TransmitMode = .pushToTalk, bitrate: Int = 40_000, framesPerPacket: Int = 2,
                 voiceActivation: VoiceActivityDetector.Configuration = .init(),
-                target: UInt32 = AudioContext.normal) {
+                target: UInt32 = AudioContext.normal, inputGain: Float = 1) {
         self.mode = mode
         self.bitrate = bitrate
         self.framesPerPacket = framesPerPacket
         self.voiceActivation = voiceActivation
         self.target = target
+        self.inputGain = inputGain
     }
 
     /// Largest Opus payload per packet; with the header the packet stays below
@@ -51,6 +58,7 @@ public struct TransmitSettings: Sendable, Equatable {
         let packetLimit = Self.maxPayloadBytes * 8 * 100 / copy.framesPerPacket
         copy.bitrate = min(510_000, packetLimit, max(6_000, bitrate))
         copy.target = min(31, target)
+        copy.inputGain = inputGain.isFinite ? min(Self.maxInputGain, max(0, inputGain)) : 1
         return copy
     }
 
@@ -241,6 +249,10 @@ public final class VoiceEncoder {
     }
 
     private func processFrame(_ frame: [Float], into events: inout [Event]) {
+        var frame = frame
+        // Before voice activation, so that its threshold sees the level
+        // that is actually sent.
+        TransmitVolume.apply(gain: settings.inputGain, to: &frame)
         frameCounter += 1
         let voice = vad.process(frame)
         let transmit = wantsToTransmit(voice: voice)
