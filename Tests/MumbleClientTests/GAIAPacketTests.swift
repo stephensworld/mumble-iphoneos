@@ -68,4 +68,48 @@ struct GAIAPacketTests {
         #expect(!button.isPressed)
         #expect(button.handle(packet("00 0A 40 03 0B 40 71")) == nil)
     }
+
+    @Test func registrationAnswers() {
+        let ok = packet("00 0A C0 01 00 0B").registrationAcknowledgement
+        #expect(ok?.status == 0x00)
+        #expect(ok?.event == GAIAPacket.Event.userAction)
+        let failed = packet("00 0A C0 01 05").registrationAcknowledgement
+        #expect(failed?.status == 0x05)
+        #expect(failed?.event == nil)
+        #expect(packet("00 0A C0 03 00").registrationAcknowledgement == nil)
+        #expect(packet("00 0A 40 01 0B").registrationAcknowledgement == nil)
+        #expect(GAIAPacket.eventName(0x06) == "PIO")
+        #expect(GAIAPacket.statusName(0x05) == "INVALID_PARAMETER")
+        #expect(GAIAPacket.probe.map(\.bytes) == [[0x00, 0x0A, 0x03, 0x00], [0x00, 0x0A, 0x03, 0x04]])
+    }
+
+    /// Reads as observed on the test screen: each read returns the next
+    /// queued packet, then the last one again.
+    @Test func readerPassesNewPacketsOnly() {
+        var reader = GAIAResponseReader()
+        func read(_ hex: String) -> GAIAPacket? { reader.accept(GAIAPacket.parseHex(hex)!) }
+        #expect(reader.accept([UInt8]()) == nil)
+        reader.expectAnswer()
+        #expect(read("00 0A C0 01 00 0B")?.registrationAcknowledgement?.event == 0x0B)
+        #expect(read("00 0A C0 01 00 0B") == nil)
+        #expect(read("00 0A 40 03 06 E0 00 04 00 00 13 01 10")?.event?.id == 0x06)
+        #expect(read("00 0A 40 03 06 E0 00 04 00 00 13 01 10") == nil)
+        #expect(read("00 0A 40 03 0B 40 70")?.event?.id == 0x0B)
+        #expect(read("00 0A 40 03 06 E0 00 00 00 00 13 01 11") != nil)
+    }
+
+    @Test func readerAcceptsRepeatedAnswerAfterCommandOnly() {
+        var reader = GAIAResponseReader()
+        let ack: [UInt8] = [0x00, 0x0A, 0xC0, 0x01, 0x00]
+        #expect(reader.accept(ack) != nil)
+        #expect(reader.accept(ack) == nil)
+        reader.expectAnswer()
+        #expect(reader.accept(ack) != nil)
+        #expect(reader.accept(ack) == nil)
+        // A repeated event stays a repeat even after a command.
+        let event: [UInt8] = [0x00, 0x0A, 0x40, 0x03, 0x0B, 0x40, 0x70]
+        #expect(reader.accept(event) != nil)
+        reader.expectAnswer()
+        #expect(reader.accept(event) == nil)
+    }
 }

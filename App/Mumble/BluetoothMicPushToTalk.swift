@@ -142,6 +142,13 @@ final class BluetoothMicPushToTalk {
 /// CoreBluetooth side of `BluetoothMicPushToTalk`. All state lives on
 /// `queue` (central manager, delegate callbacks, polling timer), so that
 /// polling keeps running in the background without the main thread.
+///
+/// Setup after connecting follows the test screen, with which the
+/// microphone reliably reports its button: discover everything, subscribe
+/// to every notifying characteristic (and try 1102 anyway), read 1102 and
+/// 1103 once, then GET_API_VERSION, GET_APPLICATION_VERSION and the
+/// registrations, 150 ms apart. The registration answers are checked and
+/// the registration is repeated if none arrives.
 final class BluetoothMicLink: NSObject, @unchecked Sendable {
     enum Event: Sendable {
         case status(BluetoothMicPushToTalk.Status)
@@ -164,6 +171,16 @@ final class BluetoothMicLink: NSObject, @unchecked Sendable {
     /// case two identical events followed each other and the microphone
     /// waits for the second acknowledgement.
     private static let reacknowledgeInterval: TimeInterval = 1
+    /// Setup steps: first command after discovery, spacing between commands.
+    private static let firstCommandDelay = 300
+    private static let commandSpacing = 150
+    /// Without an answer to the registrations for this long, they are sent
+    /// again (at most `registrationAttempts` times in all).
+    private static let registrationTimeout: TimeInterval = 3
+    private static let registrationAttempts = 3
+    /// Warning if no packet at all has been read this long after the
+    /// registrations.
+    private static let silenceWarning: TimeInterval = 5
 
     private let queue = DispatchQueue(label: "de.dl4ste.mumble.bluetoothMic", qos: .userInteractive)
     private let logger = Logger(subsystem: "de.dl4ste.mumble", category: "BluetoothMicPTT")
@@ -174,15 +191,27 @@ final class BluetoothMicLink: NSObject, @unchecked Sendable {
     private var peripheral: CBPeripheral?
     private var command: CBCharacteristic?
     private var response: CBCharacteristic?
+    private var dataCharacteristic: CBCharacteristic?
     private var pollTimer: DispatchSourceTimer?
     private var scanTimeout: DispatchWorkItem?
     private var rescan: DispatchWorkItem?
     private var button = HandMicrophoneButton()
-    private var lastValue: Data?
+    private var reader = GAIAResponseReader()
     private var lastChange = Date.distantPast
     private var reacknowledged = false
     private var readPendingSince: Date?
     private var lastAnswer = Date.distantPast
+    /// Counts each setup of the GAIA characteristics; delayed steps of an
+    /// older setup are dropped.
+    private var setup = 0
+    /// Event IDs whose registration has not been answered yet.
+    private var pendingRegistrations: [UInt8] = []
+    private var packetsRead = 0
+    private var loggedWriteError = false
+    private var loggedNotifyState = false
+    /// The first value read after setup may be an old packet; it is only
+    /// remembered, not handled.
+    private var baselinePending = false
 
     func start() {
         queue.async { [self] in
@@ -206,11 +235,9 @@ final class BluetoothMicLink: NSObject, @unchecked Sendable {
             stopScan()
             rescan?.cancel()
             rescan = nil
-            stopPolling()
+            resetGAIA()
             if let peripheral { central?.cancelPeripheralConnection(peripheral) }
             peripheral = nil
-            command = nil
-            response = nil
         }
     }
 
@@ -254,6 +281,10 @@ final class BluetoothMicLink: NSObject, @unchecked Sendable {
     private func connect(_ target: CBPeripheral) {
         guard running, let central else { return }
         stopScan()
+        // Already set up and polling: nothing to do (no second setup).
+        if target == peripheral, target.state == .connected, command != nil, response != nil, pollTimer != nil {
+            return
+        }
         peripheral = target
         target.delegate = self
         if target.state == .connected {
@@ -266,9 +297,19 @@ final class BluetoothMicLink: NSObject, @unchecked Sendable {
     }
 
     private func discover(_ target: CBPeripheral) {
+        resetGAIA()
+        // All services and characteristics, as on the test screen.
+        target.discoverServices(nil)
+    }
+
+    /// Forgets the GAIA characteristics and stops polling and setup steps.
+    private func resetGAIA() {
+        setup &+= 1
+        stopPolling()
         command = nil
         response = nil
-        target.discoverServices([BluetoothMicGATT.gaiaService, BluetoothMicGATT.batteryService])
+        dataCharacteristic = nil
+        pendingRegistrations = []
     }
 
     private func startScan() {
@@ -295,11 +336,76 @@ final class BluetoothMicLink: NSObject, @unchecked Sendable {
         if let central, central.isScanning { central.stopScan() }
     }
 
+    // MARK: Setup
+
+    /// GAIA characteristics found: subscribe, read once, start polling and
+    /// send probe and registrations.
+    private func setUpGAIA(_ peripheral: CBPeripheral) {
+        guard let response else { return }
+        setup &+= 1
+        loggedWriteError = false
+        loggedNotifyState = false
+        send(.log("connected to \(Self.name(peripheral))"))
+        send(.status(.connected(Self.name(peripheral))))
+        button.reset()
+        baselinePending = true
+        // 1102 has no notify property on the known microphones; tried anyway, in
+        // case another microphone has it.
+        peripheral.setNotifyValue(true, for: response)
+        peripheral.readValue(for: response)
+        if let dataCharacteristic, dataCharacteristic.properties.contains(.read) {
+            peripheral.readValue(for: dataCharacteristic)
+        }
+        startPolling()
+        register(attempt: 1)
+    }
+
+    /// Probe and registrations, `commandSpacing` apart; checks the answers.
+    private func register(attempt: Int) {
+        let current = setup
+        let packets = GAIAPacket.probe + GAIAPacket.buttonRegistrations
+        pendingRegistrations = GAIAPacket.buttonRegistrations.compactMap { $0.payload.first }
+        if attempt == 1 { packetsRead = 0 }
+        for (index, packet) in packets.enumerated() {
+            let delay = Self.firstCommandDelay + Self.commandSpacing * index
+            queue.asyncAfter(deadline: .now() + .milliseconds(delay)) { [weak self] in
+                guard let self, self.setup == current else { return }
+                if packet.command == GAIAPacket.Command.registerNotification { self.reader.expectAnswer() }
+                self.write(packet)
+            }
+        }
+        let sent = DispatchTime.now() + .milliseconds(Self.firstCommandDelay + Self.commandSpacing * packets.count)
+        queue.asyncAfter(deadline: sent + Self.registrationTimeout) { [weak self] in
+            guard let self, self.setup == current, !self.pendingRegistrations.isEmpty else { return }
+            let names = self.pendingRegistrations.map(GAIAPacket.eventName).joined(separator: ", ")
+            if attempt < Self.registrationAttempts {
+                self.send(.log("no answer to registration of \(names), sending again"))
+                self.register(attempt: attempt + 1)
+            } else {
+                self.send(.log("registration of \(names) not answered"))
+            }
+        }
+        guard attempt == 1 else { return }
+        queue.asyncAfter(deadline: sent + Self.silenceWarning) { [weak self] in
+            guard let self, self.setup == current, self.packetsRead == 0 else { return }
+            self.send(.log("warning: no packet read from 1102 within \(Int(Self.silenceWarning)) s after registration"))
+        }
+    }
+
+    private func registrationAnswered(status: UInt8, event: UInt8?) {
+        let id: UInt8? = event.flatMap { pendingRegistrations.contains($0) ? $0 : nil } ?? pendingRegistrations.first
+        guard let id, let index = pendingRegistrations.firstIndex(of: id) else { return }
+        pendingRegistrations.remove(at: index)
+        let name = GAIAPacket.eventName(id)
+        send(.log(status == 0 ? "registered \(name) ok"
+                  : "registration of \(name) failed: status \(GAIAPacket.statusName(status))"))
+    }
+
     // MARK: Polling
 
     private func startPolling() {
         stopPolling()
-        lastValue = nil
+        reader = GAIAResponseReader()
         readPendingSince = nil
         lastAnswer = .now
         let timer = DispatchSource.makeTimerSource(queue: queue)
@@ -307,6 +413,7 @@ final class BluetoothMicLink: NSObject, @unchecked Sendable {
         timer.setEventHandler { [weak self] in self?.poll() }
         pollTimer = timer
         timer.resume()
+        send(.log("polling started"))
     }
 
     private func stopPolling() {
@@ -330,21 +437,28 @@ final class BluetoothMicLink: NSObject, @unchecked Sendable {
     private func received(_ data: Data) {
         readPendingSince = nil
         lastAnswer = .now
-        guard let packet = GAIAPacket(data) else { return }
-        if data == lastValue {
+        if baselinePending, GAIAPacket(data) != nil {
+            baselinePending = false
+            _ = reader.accept(data)
+            return
+        }
+        guard let packet = reader.accept(data) else {
             // The same packet again: nothing new. Acknowledge an event once
             // more now and then in case the microphone is waiting for it.
-            if !reacknowledged, let ack = packet.eventAcknowledgement,
+            if !reacknowledged, let ack = GAIAPacket(data)?.eventAcknowledgement,
                Date.now.timeIntervalSince(lastChange) > Self.reacknowledgeInterval {
                 reacknowledged = true
                 write(ack)
             }
             return
         }
-        lastValue = data
+        packetsRead += 1
         lastChange = .now
         reacknowledged = false
         logger.debug("← 1102 \(GAIAPacket.hex(data), privacy: .public)  \(packet.summary, privacy: .public)")
+        if let answer = packet.registrationAcknowledgement {
+            registrationAnswered(status: answer.status, event: answer.event)
+        }
         if let ack = packet.eventAcknowledgement { write(ack) }
         if let change = button.handle(packet) {
             send(.button(pressed: change.pressed, signal: change.signal.rawValue))
@@ -355,14 +469,6 @@ final class BluetoothMicLink: NSObject, @unchecked Sendable {
         guard let peripheral, let command else { return }
         let type: CBCharacteristicWriteType = command.properties.contains(.write) ? .withResponse : .withoutResponse
         peripheral.writeValue(Data(packet.bytes), for: command, type: type)
-    }
-
-    private func registerNotifications() {
-        for (index, packet) in GAIAPacket.buttonRegistrations.enumerated() {
-            queue.asyncAfter(deadline: .now() + .milliseconds(150 * index)) { [weak self] in
-                self?.write(packet)
-            }
-        }
     }
 
     private func releaseIfPressed(_ reason: String) {
@@ -393,11 +499,7 @@ extension BluetoothMicLink: CBCentralManagerDelegate {
     }
 
     func centralManagerDidUpdateState(_ central: CBCentralManager) {
-        if central.state != .poweredOn {
-            stopPolling()
-            command = nil
-            response = nil
-        }
+        if central.state != .poweredOn { resetGAIA() }
         guard running else { return }
         begin(central)
     }
@@ -432,9 +534,7 @@ extension BluetoothMicLink: CBCentralManagerDelegate {
     func centralManager(_ central: CBCentralManager, didDisconnectPeripheral peripheral: CBPeripheral,
                         error: Error?) {
         guard peripheral == self.peripheral else { return }
-        stopPolling()
-        command = nil
-        response = nil
+        resetGAIA()
         guard running else { return }
         send(.log("disconnected" + (error.map { ": \($0.localizedDescription)" } ?? "")))
         send(.status(.searching))
@@ -448,44 +548,42 @@ extension BluetoothMicLink: CBCentralManagerDelegate {
 extension BluetoothMicLink: CBPeripheralDelegate {
     func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: Error?) {
         guard running, peripheral == self.peripheral else { return }
-        for service in peripheral.services ?? [] {
-            switch service.uuid {
-            case BluetoothMicGATT.gaiaService:
-                peripheral.discoverCharacteristics([BluetoothMicGATT.gaiaCommand, BluetoothMicGATT.gaiaResponse],
-                                                   for: service)
-            case BluetoothMicGATT.batteryService:
-                peripheral.discoverCharacteristics([BluetoothMicGATT.batteryLevel], for: service)
-            default:
-                break
-            }
+        let services = peripheral.services ?? []
+        for service in services {
+            peripheral.discoverCharacteristics(nil, for: service)
         }
-        if !(peripheral.services ?? []).contains(where: { $0.uuid == BluetoothMicGATT.gaiaService }) {
+        if !services.contains(where: { $0.uuid == BluetoothMicGATT.gaiaService }) {
             send(.log("no GAIA service" + (error.map { ": \($0.localizedDescription)" } ?? "")))
         }
     }
 
     func peripheral(_ peripheral: CBPeripheral, didDiscoverCharacteristicsFor service: CBService, error: Error?) {
         guard running, peripheral == self.peripheral else { return }
+        let isGAIA = service.uuid == BluetoothMicGATT.gaiaService
         for characteristic in service.characteristics ?? [] {
             switch characteristic.uuid {
-            case BluetoothMicGATT.gaiaCommand: command = characteristic
-            case BluetoothMicGATT.gaiaResponse: response = characteristic
-            case BluetoothMicGATT.batteryLevel:
-                if characteristic.properties.contains(.notify) { peripheral.setNotifyValue(true, for: characteristic) }
-                if characteristic.properties.contains(.read) { peripheral.readValue(for: characteristic) }
-            default: break
+            case BluetoothMicGATT.gaiaCommand where isGAIA: command = characteristic
+            case BluetoothMicGATT.gaiaResponse where isGAIA: response = characteristic
+            case BluetoothMicGATT.gaiaData where isGAIA: dataCharacteristic = characteristic
+            default:
+                // Like the test screen: subscribe to everything that notifies.
+                if !characteristic.properties.intersection([.notify, .indicate]).isEmpty {
+                    peripheral.setNotifyValue(true, for: characteristic)
+                }
+                if characteristic.uuid == BluetoothMicGATT.batteryLevel, characteristic.properties.contains(.read) {
+                    peripheral.readValue(for: characteristic)
+                }
             }
         }
-        guard service.uuid == BluetoothMicGATT.gaiaService else { return }
+        if isGAIA, let dataCharacteristic, !dataCharacteristic.properties.intersection([.notify, .indicate]).isEmpty {
+            peripheral.setNotifyValue(true, for: dataCharacteristic)
+        }
+        guard isGAIA else { return }
         guard command != nil, response != nil else {
             send(.log("GAIA characteristics missing"))
             return
         }
-        send(.log("connected to \(Self.name(peripheral))"))
-        send(.status(.connected(Self.name(peripheral))))
-        button.reset()
-        registerNotifications()
-        startPolling()
+        setUpGAIA(peripheral)
     }
 
     func peripheral(_ peripheral: CBPeripheral, didUpdateValueFor characteristic: CBCharacteristic, error: Error?) {
@@ -504,9 +602,29 @@ extension BluetoothMicLink: CBPeripheralDelegate {
         }
     }
 
+    func peripheral(_ peripheral: CBPeripheral, didWriteValueFor characteristic: CBCharacteristic, error: Error?) {
+        guard running, peripheral == self.peripheral, let error, !loggedWriteError else { return }
+        loggedWriteError = true
+        send(.log("write to 1101 failed: \(error.localizedDescription)"))
+    }
+
+    func peripheral(_ peripheral: CBPeripheral, didUpdateNotificationStateFor characteristic: CBCharacteristic,
+                    error: Error?) {
+        guard running, peripheral == self.peripheral, characteristic.uuid == BluetoothMicGATT.gaiaResponse,
+              !loggedNotifyState else { return }
+        loggedNotifyState = true
+        if error == nil, characteristic.isNotifying {
+            send(.log("notifications on 1102 on"))
+        } else {
+            logger.notice("1102 without notifications: \(error?.localizedDescription ?? "off", privacy: .public)")
+        }
+    }
+
     func peripheral(_ peripheral: CBPeripheral, didModifyServices invalidatedServices: [CBService]) {
         guard running, peripheral == self.peripheral else { return }
-        stopPolling()
+        // Only a change of the GAIA service needs a new setup.
+        guard invalidatedServices.contains(where: { $0.uuid == BluetoothMicGATT.gaiaService }) || command == nil
+        else { return }
         discover(peripheral)
     }
 }

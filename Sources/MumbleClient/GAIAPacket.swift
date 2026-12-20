@@ -74,6 +74,28 @@ public struct GAIAPacket: Sendable, Equatable {
         registerNotification(Event.pio, parameters: [0xFF, 0xFF, 0xFF, 0xFF]),
     ]
 
+    /// GET_API_VERSION and GET_APPLICATION_VERSION, sent before the
+    /// registrations (as the test screen does).
+    public static let probe: [GAIAPacket] = [
+        GAIAPacket(command: Command.getAPIVersion),
+        GAIAPacket(command: Command.getApplicationVersion),
+    ]
+
+    /// Answer to REGISTER_NOTIFICATION: status and, if the microphone sends
+    /// it (`00 0A C0 01 00 0B`), the event ID; `nil` for other packets.
+    public var registrationAcknowledgement: (status: UInt8, event: UInt8?)? {
+        guard isAcknowledgement, command == Command.registerNotification, let status = payload.first else { return nil }
+        return (status, payload.count > 1 ? payload[1] : nil)
+    }
+
+    public static func eventName(_ id: UInt8) -> String {
+        eventNames[id] ?? String(format: "0x%02X", id)
+    }
+
+    public static func statusName(_ status: UInt8) -> String {
+        statusNames[status] ?? String(format: "0x%02X", status)
+    }
+
     /// Acknowledgement with status success for an event notification;
     /// `nil` for other packets.
     public var eventAcknowledgement: GAIAPacket? {
@@ -210,5 +232,36 @@ public struct HandMicrophoneButton: Sendable, Equatable {
     /// Connection lost or polling stopped: released, without a report.
     public mutating func reset() {
         isPressed = false
+    }
+}
+
+/// Reads of the GAIA response characteristic (1102) as packets. The
+/// microphone hands out one queued packet per read and repeats the last one
+/// while nothing new is queued, so a value equal to the previous one is no
+/// new packet. After a command has been written, one repeated
+/// acknowledgement still counts as new (two answers without event ID can
+/// have the same bytes); a repeated event never does.
+public struct GAIAResponseReader: Sendable {
+    private var last: [UInt8]?
+    private var answerExpected = false
+
+    public init() {}
+
+    /// The packet if `data` is new, otherwise `nil` (repeat, empty or too
+    /// short).
+    public mutating func accept(_ data: some Collection<UInt8>) -> GAIAPacket? {
+        let bytes = Array(data)
+        guard let packet = GAIAPacket(bytes) else { return nil }
+        if bytes == last {
+            guard answerExpected, packet.isAcknowledgement else { return nil }
+        }
+        answerExpected = false
+        last = bytes
+        return packet
+    }
+
+    /// A command was written: its answer may repeat the previous bytes.
+    public mutating func expectAnswer() {
+        answerExpected = true
     }
 }
