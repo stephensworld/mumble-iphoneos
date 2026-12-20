@@ -8,9 +8,12 @@ import os
 
 /// Playback and recording through one shared `AVAudioEngine`.
 ///
-/// **Playback:** Every speaker gets its own `AVAudioPlayerNode`; the
-/// `mainMixerNode` does the mixing. The frames already arrive at the
-/// right pace from the `VoiceReceiver`; here they are only scheduled.
+/// **Playback:** Every speaker gets its own `AVAudioPlayerNode`. A
+/// playback mixer sums them, Apple's peak limiter keeps the sum below full
+/// scale, and the `mainMixerNode` applies the volume after it (players →
+/// playback mixer → limiter → main mixer, all 48 kHz mono up to the main
+/// mixer). The frames already arrive at the right pace from the
+/// `VoiceReceiver`; here they are only scheduled.
 ///
 /// **Recording:** With the system's voice processing (echo cancellation,
 /// noise reduction, AGC). So that echo cancellation knows the own playback,
@@ -102,6 +105,12 @@ public actor VoiceAudioEngine {
     private var captureHandler: (@Sendable ([Float]) -> Void)?
     private var captureStopped: (@Sendable () -> Void)?
     private var sinkNode: AVAudioSinkNode?
+    /// Sum of all speakers, in front of the limiter.
+    private var playbackMixer: AVAudioMixerNode?
+    /// Peak limiter between the playback mixer and the main mixer; `nil`
+    /// if the audio unit is unavailable (then connected directly).
+    private var playbackLimiter: AVAudioUnitEffect?
+    private var limiterUnavailableLogged = false
     private var volume: Float = 1
     private var interrupted = false
     /// Debounced check after a configuration change.
@@ -249,7 +258,8 @@ public actor VoiceAudioEngine {
 #endif
     }
 
-    /// Overall playback volume (0…1).
+    /// Overall playback volume as linear gain (0…1), applied after the
+    /// limiter; see `PlaybackVolume` for the slider mapping.
     public func setVolume(_ volume: Float) {
         self.volume = max(0, min(1, volume))
         // Before the start the mixer is not touched: creating it would
@@ -441,6 +451,7 @@ public actor VoiceAudioEngine {
             if isCapturing { try setUpCapture() }
             // Accessing the mixer connects it to the output.
             engine.mainMixerNode.outputVolume = volume
+            connectPlaybackBus()
             engine.prepare()
             try engine.start()
             lastError = nil
@@ -522,6 +533,14 @@ public actor VoiceAudioEngine {
             engine.detach(player.node)
         }
         players.removeAll()
+        if let playbackMixer {
+            engine.detach(playbackMixer)
+            self.playbackMixer = nil
+        }
+        if let playbackLimiter {
+            engine.detach(playbackLimiter)
+            self.playbackLimiter = nil
+        }
         if let sinkNode {
             engine.detach(sinkNode)
             self.sinkNode = nil
@@ -618,10 +637,52 @@ public actor VoiceAudioEngine {
         if let existing = players[session] { return existing }
         let node = AVAudioPlayerNode()
         engine.attach(node)
-        engine.connect(node, to: engine.mainMixerNode, format: playbackFormat)
+        engine.connect(node, to: playbackMixer ?? connectPlaybackBus(), format: playbackFormat)
         let player = Player(node: node, pending: PendingCounter())
         players[session] = player
         return player
+    }
+
+    /// Attaches the playback mixer and the limiter if necessary and
+    /// connects them to the main mixer, again on every start (the main
+    /// mixer may have been reconnected with new hardware formats).
+    /// Explicit buses, so that reconnecting does not occupy new inputs.
+    @discardableResult
+    private func connectPlaybackBus() -> AVAudioMixerNode {
+        let mixer: AVAudioMixerNode
+        if let playbackMixer {
+            mixer = playbackMixer
+        } else {
+            mixer = AVAudioMixerNode()
+            engine.attach(mixer)
+            playbackMixer = mixer
+            if let limiter = Self.makePeakLimiter() {
+                engine.attach(limiter)
+                playbackLimiter = limiter
+            } else if !limiterUnavailableLogged {
+                limiterUnavailableLogged = true
+                log("peak limiter unavailable: speakers are mixed without limiting")
+            }
+        }
+        let main = engine.mainMixerNode
+        if let limiter = playbackLimiter {
+            engine.connect(mixer, to: limiter, fromBus: 0, toBus: 0, format: playbackFormat)
+            engine.connect(limiter, to: main, fromBus: 0, toBus: 0, format: playbackFormat)
+        } else {
+            engine.connect(mixer, to: main, fromBus: 0, toBus: 0, format: playbackFormat)
+        }
+        return mixer
+    }
+
+    /// Apple's peak limiter (default settings); `nil` if the system does
+    /// not provide it.
+    nonisolated static func makePeakLimiter() -> AVAudioUnitEffect? {
+        var description = AudioComponentDescription(componentType: kAudioUnitType_Effect,
+                                                    componentSubType: kAudioUnitSubType_PeakLimiter,
+                                                    componentManufacturer: kAudioUnitManufacturer_Apple,
+                                                    componentFlags: 0, componentFlagsMask: 0)
+        guard AudioComponentFindNext(nil, &description) != nil else { return nil }
+        return AVAudioUnitEffect(audioComponentDescription: description)
     }
 
     // MARK: Internal: notifications

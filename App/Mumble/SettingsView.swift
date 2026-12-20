@@ -18,7 +18,7 @@ struct SettingsView: View {
     @AppStorage(AppSettings.Key.voiceProcessing) private var voiceProcessing = AppSettings.Default.voiceProcessing
     @AppStorage(AppSettings.Key.lowLatencyCapture) private var lowLatencyCapture = AppSettings.Default.lowLatencyCapture
     @AppStorage(AppSettings.Key.preferSpeaker) private var preferSpeaker = AppSettings.Default.preferSpeaker
-    @AppStorage(AppSettings.Key.playbackVolume) private var playbackVolume = AppSettings.Default.playbackVolume
+    @AppStorage(AppSettings.Key.playbackVolumeLevel) private var playbackVolume = AppSettings.Default.playbackVolumeLevel
     @AppStorage(AppSettings.Key.notificationSounds) private var notificationSounds = AppSettings.Default.notificationSounds
     @AppStorage(AppSettings.Key.headsetButtonPushToTalk) private var headsetButton = AppSettings.Default.headsetButtonPushToTalk
     @AppStorage(AppSettings.Key.bluetoothMicPushToTalk) private var bluetoothMic = AppSettings.Default.bluetoothMicPushToTalk
@@ -70,7 +70,7 @@ struct SettingsView: View {
                 Section {
                     VStack(alignment: .leading) {
                         Text("Volume \(Int((playbackVolume * 100).rounded())) %")
-                        Slider(value: $playbackVolume, in: 0...1, step: 0.05)
+                        Slider(value: $playbackVolume, in: 0...1, step: 0.01)
                             .accessibilityLabel("Volume")
                     }
                     Toggle("Echo Cancellation", isOn: $voiceProcessing)
@@ -79,7 +79,7 @@ struct SettingsView: View {
                 } header: {
                     Text("Audio")
                 } footer: {
-                    Text("Echo cancellation, speaker and recording method take effect on the next connection. Without low latency, a tap with a buffer of about 100 ms is used.")
+                    Text("The volume follows a decibel scale: 100 % is full level, 50 % is −26 dB. A limiter keeps several speakers at once from overdriving. Echo cancellation, speaker and recording method take effect on the next connection. Without low latency, a tap with a buffer of about 100 ms is used.")
                 }
 
                 Section {

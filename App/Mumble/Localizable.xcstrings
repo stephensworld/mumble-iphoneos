@@ -739,16 +739,6 @@
         }
       }
     },
-    "Echo cancellation, speaker and recording method take effect on the next connection. Without low latency, a tap with a buffer of about 100 ms is used." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Echounterdrückung, Lautsprecher und Aufnahmeart wirken beim nächsten Verbinden. Ohne geringe Latenz wird ein Tap mit etwa 100 ms Puffer verwendet."
-          }
-        }
-      }
-    },
     "Edit" : {
       "localizations" : {
         "de" : {
@@ -2202,6 +2192,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Das Passwort, mit dem das Zertifikat exportiert wurde (im Desktop-Client oft leer)."
+          }
+        }
+      }
+    },
+    "The volume follows a decibel scale: 100 % is full level, 50 % is −26 dB. A limiter keeps several speakers at once from overdriving. Echo cancellation, speaker and recording method take effect on the next connection. Without low latency, a tap with a buffer of about 100 ms is used." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Lautstärke folgt einer Dezibel-Skala: 100 % ist voller Pegel, 50 % sind −26 dB. Ein Begrenzer verhindert Übersteuerung, wenn mehrere gleichzeitig sprechen. Echounterdrückung, Lautsprecher und Aufnahmeart wirken beim nächsten Verbinden. Ohne geringe Latenz wird ein Tap mit etwa 100 ms Puffer verwendet."
           }
         }
       }

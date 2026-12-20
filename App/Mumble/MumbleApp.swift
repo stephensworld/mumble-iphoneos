@@ -7,7 +7,12 @@ import SwiftUI
 
 @main
 struct MumbleApp: App {
-    @State private var model = AppModel.shared
+    @State private var model: AppModel
+
+    init() {
+        AppSettings.migrate()
+        _model = State(initialValue: AppModel.shared)
+    }
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some Scene {

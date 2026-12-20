@@ -16,7 +16,10 @@ enum AppSettings {
         static let voiceProcessing = "voiceProcessing"
         static let lowLatencyCapture = "lowLatencyCapture"
         static let preferSpeaker = "preferSpeaker"
-        static let playbackVolume = "playbackVolume"
+        /// Slider position 0…1 on a decibel scale (see `PlaybackVolume`).
+        static let playbackVolumeLevel = "playbackVolumeLevel"
+        /// Former linear volume 0…1; migrated by `migrate()`.
+        static let legacyPlaybackVolume = "playbackVolume"
         static let notificationSounds = "notificationSounds"
         static let defaultCertificate = "defaultCertificate"
         static let headsetButtonPushToTalk = "headsetButtonPushToTalk"
@@ -33,7 +36,7 @@ enum AppSettings {
         static let voiceProcessing = true
         static let lowLatencyCapture = true
         static let preferSpeaker = true
-        static let playbackVolume = 1.0
+        static let playbackVolumeLevel = PlaybackVolume.defaultLevel
         static let notificationSounds = false
         static let defaultCertificate = ""
         static let headsetButtonPushToTalk = false
@@ -74,8 +77,19 @@ enum AppSettings {
         )
     }
 
+    /// Linear playback gain from the slider position.
     static var playbackVolume: Float {
-        Float(value(Key.playbackVolume, Default.playbackVolume))
+        Float(PlaybackVolume.gain(forLevel: value(Key.playbackVolumeLevel, Default.playbackVolumeLevel)))
+    }
+
+    /// Converts settings of earlier versions once; call before the first view.
+    static func migrate() {
+        if let legacy = defaults.object(forKey: Key.legacyPlaybackVolume) as? Double {
+            if defaults.object(forKey: Key.playbackVolumeLevel) == nil {
+                defaults.set(PlaybackVolume.migratedLevel(fromLinearGain: legacy), forKey: Key.playbackVolumeLevel)
+            }
+            defaults.removeObject(forKey: Key.legacyPlaybackVolume)
+        }
     }
 
     static var notificationSounds: Bool {
