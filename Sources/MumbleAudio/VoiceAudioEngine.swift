@@ -148,7 +148,7 @@ public actor VoiceAudioEngine {
 
     private struct Player {
         let node: AVAudioPlayerNode
-        let pending: PendingCounter
+        var pending: PendingCounter
     }
 
     /// Counter for scheduled buffers; the completion callback runs on a
@@ -643,13 +643,13 @@ public actor VoiceAudioEngine {
     private func startEngine(reason: String) throws {
         do {
             if isCapturing { try setUpCapture() }
-            // Accessing the mixer connects it to the output.
-            _ = engine.mainMixerNode
-            connectPlaybackBus()
+            reconnectPlaybackChain()
             engine.prepare()
             try engine.start()
             engineStarts += 1
             lastError = nil
+            // Players stop with the engine and do not resume by themselves.
+            for player in players.values { player.node.play() }
             applyPlaybackRoute()
             log("engine started (\(reason)): \(engineDescription)")
 #if os(iOS)
@@ -668,11 +668,36 @@ public actor VoiceAudioEngine {
     /// it is, so that this cannot cause a further configuration change.
     private func restartInPlace(reason: String) throws {
         engine.stop()
+        try startEngine(reason: reason)
+    }
+
+    /// Before every start: connects the main mixer with the current
+    /// hardware format of the output (read again, never cached; the main
+    /// mixer converts the mono chain to it, also 2 → 1 channels) and the
+    /// whole playback chain again. Players are stopped and get a fresh
+    /// counter: buffers scheduled before a stop may never complete, and a
+    /// counter stuck at the maximum would discard every new frame.
+    private func reconnectPlaybackChain() {
+        let main = engine.mainMixerNode
         let output = engine.outputNode.outputFormat(forBus: 0)
         if output.sampleRate > 0, output.channelCount > 0 {
-            engine.connect(engine.mainMixerNode, to: engine.outputNode, format: output)
+            engine.connect(main, to: engine.outputNode, format: output)
         }
-        try startEngine(reason: reason)
+        let mixer = connectPlaybackBus()
+        for (session, var player) in players {
+            player.node.stop()
+            // Their format (48 kHz mono) never changes; only a lost
+            // connection is made again, on a free bus of the mixer.
+            if engine.outputConnectionPoints(for: player.node, outputBus: 0).isEmpty {
+                engine.connect(player.node, to: mixer, fromBus: 0, toBus: mixer.nextAvailableInputBus,
+                               format: playbackFormat)
+            }
+            player.pending = PendingCounter()
+            players[session] = player
+        }
+        guard !players.isEmpty || engineStarts > 0 else { return }
+        log("playback chain reconnected: \(players.count) players, \(playbackLimiter == nil ? "no limiter" : "limiter"), "
+            + "output \(Int(output.sampleRate)) Hz \(output.channelCount) ch")
     }
 
     /// Replaces the engine by a new object and starts it. Does not touch
