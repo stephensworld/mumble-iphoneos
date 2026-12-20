@@ -3,6 +3,7 @@
 
 import MumbleKit
 import SwiftUI
+import UIKit
 
 /// Transmit bar at the bottom: mode, level, push-to-talk button, mute/deafen.
 struct TransmitPanel: View {
@@ -53,9 +54,9 @@ private struct PushToTalkButton: View {
         let enabled = model.microphoneAvailable && !model.isSelfMuted
         ZStack {
             Circle()
-                .fill(model.isTransmitting ? Color.red : (isPTT && enabled ? Color.accentColor : Color.gray.opacity(0.4)))
+                .fill(showsActive ? Color.red : (isPTT && enabled ? Color.accentColor : Color.gray.opacity(0.4)))
             VStack(spacing: 4) {
-                Image(systemName: model.isTransmitting ? "waveform" : "mic.fill")
+                Image(systemName: showsActive ? "waveform" : "mic.fill")
                     .font(.system(size: 34, weight: .semibold))
                     .symbolEffect(.variableColor.iterative, isActive: model.isTransmitting)
                 Text(caption(isPTT: isPTT))
@@ -65,13 +66,21 @@ private struct PushToTalkButton: View {
         }
         .frame(width: 120, height: 120)
         .scaleEffect(model.isPushToTalkPressed ? 0.94 : 1)
-        .animation(.easeOut(duration: 0.1), value: model.isPushToTalkPressed)
+        .transaction { $0.animation = nil }
         .contentShape(Circle())
-        .gesture(
-            DragGesture(minimumDistance: 0)
-                .onChanged { _ in if isPTT && enabled { model.setPushToTalk(true) } }
-                .onEnded { _ in model.setPushToTalk(false) }
-        )
+        .overlay {
+            // UIKit touch handling: the panel sits in the list's safe area,
+            // where SwiftUI gestures only start after the scroll view's
+            // touch delay. A gesture recognizer gets the touch at once.
+            TouchDownArea { pressed in
+                if pressed {
+                    if isPTT && enabled { model.setPushToTalk(true) }
+                } else {
+                    model.setPushToTalk(false)
+                }
+            }
+            .clipShape(Circle())
+        }
         .sensoryFeedback(.impact, trigger: model.isPushToTalkPressed)
         .accessibilityElement()
         .accessibilityLabel("Push to Talk")
@@ -80,10 +89,66 @@ private struct PushToTalkButton: View {
         .accessibilityAddTraits(.isButton)
     }
 
+    /// Red as soon as the button is held, without waiting for the
+    /// transmitter's next status poll.
+    private var showsActive: Bool { model.isTransmitting || model.isPushToTalkPressed }
+
     private func caption(isPTT: Bool) -> String {
         if model.isSelfMuted { return String(localized: "Muted") }
-        if model.isTransmitting { return String(localized: "Transmitting") }
+        if showsActive { return String(localized: "Transmitting") }
         return isPTT ? String(localized: "Hold") : String(localized: "Ready")
+    }
+}
+
+/// Reports touch-down and touch-up (or cancel) without delay.
+private struct TouchDownArea: UIViewRepresentable {
+    let onChange: (Bool) -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(onChange: onChange) }
+
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView()
+        view.backgroundColor = .clear
+        view.isAccessibilityElement = false
+        let recognizer = UILongPressGestureRecognizer(target: context.coordinator,
+                                                      action: #selector(Coordinator.handle(_:)))
+        recognizer.minimumPressDuration = 0
+        recognizer.allowableMovement = .greatestFiniteMagnitude
+        recognizer.cancelsTouchesInView = false
+        recognizer.delaysTouchesBegan = false
+        recognizer.delegate = context.coordinator
+        view.addGestureRecognizer(recognizer)
+        return view
+    }
+
+    func updateUIView(_ uiView: UIView, context: Context) {
+        context.coordinator.onChange = onChange
+    }
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        var onChange: (Bool) -> Void
+        private var pressed = false
+
+        init(onChange: @escaping (Bool) -> Void) { self.onChange = onChange }
+
+        @objc func handle(_ recognizer: UILongPressGestureRecognizer) {
+            switch recognizer.state {
+            case .began:
+                guard !pressed else { return }
+                pressed = true
+                onChange(true)
+            case .ended, .cancelled, .failed:
+                guard pressed else { return }
+                pressed = false
+                onChange(false)
+            default:
+                break
+            }
+        }
+
+        /// Never wait for the scroll view or other recognizers.
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                               shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
     }
 }
 
