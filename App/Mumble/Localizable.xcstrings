@@ -124,6 +124,16 @@
         }
       }
     },
+    "Actions" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aktionen"
+          }
+        }
+      }
+    },
     "Add Server" : {
       "localizations" : {
         "de" : {
@@ -225,6 +235,36 @@
         }
       }
     },
+    "Bluetooth" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bluetooth"
+          }
+        }
+      }
+    },
+    "Bluetooth Microphone" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bluetooth-Mikrofon"
+          }
+        }
+      }
+    },
+    "Buttons that send write to characteristic 1101 of the GAIA service. The connection is not used for transmitting yet." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sendende Tasten schreiben auf die Charakteristik 1101 des GAIA-Dienstes. Die Verbindung wird noch nicht zum Senden verwendet."
+          }
+        }
+      }
+    },
     "Cancel" : {
       "localizations" : {
         "de" : {
@@ -317,6 +357,16 @@
         }
       }
     },
+    "Clear Log" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Protokoll löschen"
+          }
+        }
+      }
+    },
     "Client Certificate" : {
       "localizations" : {
         "de" : {
@@ -333,6 +383,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Verbinden"
+          }
+        }
+      }
+    },
+    "Connect to the microphone, then press the PTT button. Every received packet appears here and in the log." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mit dem Mikrofon verbinden, dann die PTT-Taste drücken. Jedes empfangene Paket erscheint hier und im Protokoll."
           }
         }
       }
@@ -403,6 +463,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Dauernd"
+          }
+        }
+      }
+    },
+    "Continuous Read" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dauer-Lesen"
+          }
+        }
+      }
+    },
+    "Copy Log" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Protokoll kopieren"
           }
         }
       }
@@ -525,6 +605,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Beschreibung und Infos"
+          }
+        }
+      }
+    },
+    "Devices" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Geräte"
           }
         }
       }
@@ -831,6 +921,16 @@
         }
       }
     },
+    "Hex bytes to 1101" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hex-Bytes an 1101"
+          }
+        }
+      }
+    },
     "Hold" : {
       "comment" : "Caption of the push-to-talk button: hold to talk.",
       "localizations" : {
@@ -938,6 +1038,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Letzte Trennung"
+          }
+        }
+      }
+    },
+    "Last Packet" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Letztes Paket"
           }
         }
       }
@@ -1279,12 +1389,32 @@
         }
       }
     },
+    "No devices found" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keine Geräte gefunden"
+          }
+        }
+      }
+    },
     "No microphone permission" : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Keine Mikrofon-Berechtigung"
+          }
+        }
+      }
+    },
+    "No packet received yet" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Noch kein Paket empfangen"
           }
         }
       }
@@ -1421,6 +1551,16 @@
         }
       }
     },
+    "Packets: %lld" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pakete: %lld"
+          }
+        }
+      }
+    },
     "Password" : {
       "localizations" : {
         "de" : {
@@ -1543,6 +1683,16 @@
         }
       }
     },
+    "Read 1102/1103" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1102/1103 lesen"
+          }
+        }
+      }
+    },
     "Ready" : {
       "localizations" : {
         "de" : {
@@ -1559,6 +1709,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Registrieren"
+          }
+        }
+      }
+    },
+    "Register Key Events" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tastenereignisse anmelden"
           }
         }
       }
@@ -1603,6 +1763,16 @@
         }
       }
     },
+    "Search" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Suchen"
+          }
+        }
+      }
+    },
     "Self-Signed" : {
       "localizations" : {
         "de" : {
@@ -1629,6 +1799,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Senden"
+          }
+        }
+      }
+    },
+    "Send GAIA Test" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GAIA-Test senden"
           }
         }
       }
@@ -1693,6 +1873,16 @@
         }
       }
     },
+    "Show All Devices" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alle Geräte anzeigen"
+          }
+        }
+      }
+    },
     "Shows whether transmitting" : {
       "localizations" : {
         "de" : {
@@ -1709,6 +1899,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Lautsprecher statt Hörmuschel"
+          }
+        }
+      }
+    },
+    "Status" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Status"
+          }
+        }
+      }
+    },
+    "Stop Search" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Suche beenden"
           }
         }
       }
@@ -1812,6 +2022,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Temporär"
+          }
+        }
+      }
+    },
+    "Test Bluetooth Microphone" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bluetooth-Mikrofon testen"
           }
         }
       }

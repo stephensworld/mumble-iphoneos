@@ -92,6 +92,9 @@ struct SettingsView: View {
                         Label("System push-to-talk button active on the Lock Screen", systemImage: "lock.iphone")
                             .font(.footnote)
                     }
+                    NavigationLink { BluetoothMicDiagnosticsView() } label: {
+                        Label("Test Bluetooth Microphone", systemImage: "antenna.radiowaves.left.and.right")
+                    }
                 } header: {
                     Text("Push to Talk Outside the App")
                 } footer: {

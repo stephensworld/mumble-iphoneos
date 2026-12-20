@@ -87,6 +87,8 @@ targets:
         # German translations in Mumble/InfoPlist.xcstrings.
         NSMicrophoneUsageDescription: The app transmits your voice to the Mumble channel when you transmit (push to talk, voice activation or continuous transmission).
         NSLocalNetworkUsageDescription: The app connects to Mumble servers, including on the local network.
+        # Bluetooth LE hand microphones (test screen in the settings).
+        NSBluetoothAlwaysUsageDescription: The app connects to Bluetooth hand microphones to detect their push-to-talk button.
         # mumble:// links open the app.
         CFBundleURLTypes:
           - CFBundleURLName: de.dl4ste.mumble.link
