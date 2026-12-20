@@ -19,10 +19,15 @@ public enum PlaybackRoute: String, CaseIterable, Sendable, Equatable {
     /// Level in dB at 100 % of the slider. The built-in outputs are much
     /// quieter than the others, so they get make-up gain in front of the
     /// limiter; a Bluetooth hand-free speaker overdrives already at 0 dB.
+    /// The speaker gets the most: measured offline, +30 dB brings quiet and
+    /// medium speech up to the limit (up to 11 dB louder than +18 dB),
+    /// loud speech loses at most 1.6 dB to the limiter and nothing exceeds
+    /// full scale; more pre-gain only makes loud speech quieter.
     public var topDecibels: Double {
         switch self {
         case .bluetooth: 0
-        case .speaker, .receiver: 18
+        case .speaker: 30
+        case .receiver: 18
         case .wired: 6
         }
     }

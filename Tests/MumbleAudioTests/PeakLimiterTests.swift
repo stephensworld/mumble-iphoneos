@@ -32,7 +32,59 @@ struct PeakLimiterTests {
         #expect(peak <= 1.0)
     }
 
+    /// Full speaker boost: loud speech, also three speakers at once, never
+    /// exceeds full scale, onsets included.
+    @Test func speakerTopStaysBelowFullScale() throws {
+        let top = PlaybackRoute.speaker.topDecibels
+        for (amplitude, speakers) in [(Float(0.9), 1), (0.9, 3), (0.5, 1), (0.05, 1)] {
+            let result = try renderedSpeech(amplitude: amplitude, speakers: speakers, preGainDecibels: top)
+            #expect(result.peak <= 1.0)
+        }
+    }
+
+    /// The speaker top makes quiet and medium speech clearly louder than
+    /// +18 dB and costs loud speech at most 2 dB (pumping of the limiter).
+    @Test func speakerTopIsLouderThanEighteen() throws {
+        let top = PlaybackRoute.speaker.topDecibels
+        func gainOverEighteen(_ amplitude: Float) throws -> Float {
+            let high = try renderedSpeech(amplitude: amplitude, speakers: 1, preGainDecibels: top).rms
+            let low = try renderedSpeech(amplitude: amplitude, speakers: 1, preGainDecibels: 18).rms
+            return 20 * log10(high / low)
+        }
+        #expect(try gainOverEighteen(0.05) > 8)
+        #expect(try gainOverEighteen(0.1) > 4)
+        #expect(try gainOverEighteen(0.2) > 1)
+        #expect(try gainOverEighteen(0.9) > -2)
+    }
+
     private func renderedPeak(amplitude: Float, speakers: Int, preGainDecibels: Double) throws -> Float {
+        try render(speakers: speakers, preGainDecibels: preGainDecibels, frames: 48_000, skip: 4_800) { index in
+            amplitude * sin(2 * .pi * 440 * Float(index) / 48_000)
+        }.peak
+    }
+
+    /// Speech-like test signal: harmonics of 140 Hz with some noise in
+    /// syllables of 4 Hz and pauses, 3 s; peak and RMS over all of it.
+    private func renderedSpeech(amplitude: Float, speakers: Int,
+                                preGainDecibels: Double) throws -> (peak: Float, rms: Float) {
+        var seed: UInt32 = 1
+        return try render(speakers: speakers, preGainDecibels: preGainDecibels, frames: 144_000, skip: 0) { index in
+            let time = Float(index) / 48_000
+            let envelope = max(0, sin(2 * .pi * 4 * time)) * (0.6 + 0.4 * sin(2 * .pi * 0.7 * time))
+            var voiced: Float = 0
+            for harmonic in 1...8 {
+                voiced += sin(2 * .pi * 140 * Float(harmonic) * time + Float(harmonic)) / Float(harmonic)
+            }
+            seed = seed &* 1_664_525 &+ 1_013_904_223
+            let noise = (Float(seed >> 8) / Float(1 << 24) - 0.5) * 0.3
+            return amplitude * envelope * (voiced / 2.2 + noise)
+        }
+    }
+
+    /// Renders the signal through playback mixer and limiter offline in
+    /// 48 kHz mono; peak and RMS from frame `skip` on.
+    private func render(speakers: Int, preGainDecibels: Double, frames: AVAudioFrameCount, skip: AVAudioFrameCount,
+                        signal: (Int) -> Float) throws -> (peak: Float, rms: Float) {
         let limiter = try #require(VoiceAudioEngine.makePeakLimiter())
         VoiceAudioEngine.configure(limiter, preGainDecibels: preGainDecibels)
         let format = try #require(AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 1))
@@ -45,13 +97,10 @@ struct PeakLimiterTests {
         engine.connect(mixer, to: limiter, fromBus: 0, toBus: 0, format: format)
         engine.connect(limiter, to: engine.mainMixerNode, fromBus: 0, toBus: 0, format: format)
 
-        let frames: AVAudioFrameCount = 48_000
         let tone = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames))
         tone.frameLength = frames
         let samples = try #require(tone.floatChannelData?[0])
-        for index in 0..<Int(frames) {
-            samples[index] = amplitude * sin(2 * .pi * 440 * Float(index) / 48_000)
-        }
+        for index in 0..<Int(frames) { samples[index] = signal(index) }
         var players: [AVAudioPlayerNode] = []
         for _ in 0..<speakers {
             let player = AVAudioPlayerNode()
@@ -66,19 +115,25 @@ struct PeakLimiterTests {
         let output = try #require(AVAudioPCMBuffer(pcmFormat: engine.manualRenderingFormat,
                                                    frameCapacity: engine.manualRenderingMaximumFrameCount))
         var peak: Float = 0
+        var sum: Double = 0
+        var counted = 0
         var rendered: AVAudioFrameCount = 0
         while rendered < frames {
             let status = try engine.renderOffline(engine.manualRenderingMaximumFrameCount, to: output)
             #expect(status == .success)
             let channel = try #require(output.floatChannelData?[0])
-            // Skip the attack of the limiter at the very beginning.
-            if rendered >= 4_800 {
-                for index in 0..<Int(output.frameLength) { peak = max(peak, abs(channel[index])) }
+            // The sine skips the attack of the limiter at the very beginning.
+            if rendered >= skip {
+                for index in 0..<Int(output.frameLength) {
+                    peak = max(peak, abs(channel[index]))
+                    sum += Double(channel[index] * channel[index])
+                    counted += 1
+                }
             }
             rendered += output.frameLength
         }
         engine.stop()
-        return peak
+        return (peak, Float((sum / Double(max(1, counted))).squareRoot()))
     }
 }
 #endif

@@ -40,7 +40,8 @@ struct PlaybackRouteTests {
         #expect(PlaybackRoute.wired.defaultLevel == 0.75)
         let levels = PlaybackLevels()
         for route in PlaybackRoute.allCases { #expect(levels[route] == route.defaultLevel) }
-        #expect(levels.gain(for: .speaker) == PlaybackGain(boostDecibels: 18, attenuation: 1))
+        #expect(levels.gain(for: .speaker) == PlaybackGain(boostDecibels: 30, attenuation: 1))
+        #expect(levels.gain(for: .receiver) == PlaybackGain(boostDecibels: 18, attenuation: 1))
         #expect(levels.gain(for: .bluetooth).boostDecibels == 0)
         #expect(abs(levels.gain(for: .bluetooth).attenuation - PlaybackVolume.gain(forLevel: 0.5)) < 1e-12)
     }
@@ -59,7 +60,7 @@ struct PlaybackRouteTests {
     }
 
     @Test func topOfTheSliderPerRoute() {
-        #expect(PlaybackRoute.speaker.topDecibels == 18)
+        #expect(PlaybackRoute.speaker.topDecibels == 30)
         #expect(PlaybackRoute.receiver.topDecibels == 18)
         #expect(PlaybackRoute.wired.topDecibels == 6)
         #expect(PlaybackRoute.bluetooth.topDecibels == 0)
@@ -73,22 +74,29 @@ struct PlaybackRouteTests {
             #expect(PlaybackVolume.decibels(forLevel: 0, route: route) == nil)
             #expect(PlaybackVolume.decibels(forLevel: 1.5, route: route) == top)
         }
-        #expect(abs(PlaybackVolume.decibels(forLevel: 0.5, route: .speaker)! - -8) < 1e-9)
+        #expect(abs(PlaybackVolume.decibels(forLevel: 0.5, route: .speaker)! - 4) < 1e-9)
+        #expect(abs(PlaybackVolume.decibels(forLevel: 0.5, route: .receiver)! - -8) < 1e-9)
     }
 
     @Test func splitIntoBoostAndAttenuation() {
         let full = PlaybackVolume.gain(forLevel: 1, route: .speaker)
-        #expect(full == PlaybackGain(boostDecibels: 18, attenuation: 1))
+        #expect(full == PlaybackGain(boostDecibels: 30, attenuation: 1))
+        #expect(PlaybackVolume.gain(forLevel: 1, route: .receiver) == PlaybackGain(boostDecibels: 18, attenuation: 1))
 
-        // 75 % on the speaker: +5 dB, all of it boost.
-        let boosted = PlaybackVolume.gain(forLevel: 0.75, route: .speaker)
-        #expect(abs(boosted.boostDecibels - 5) < 1e-9)
+        // 50 % on the speaker: +4 dB, all of it boost.
+        let boosted = PlaybackVolume.gain(forLevel: 0.5, route: .speaker)
+        #expect(abs(boosted.boostDecibels - 4) < 1e-9)
         #expect(boosted.attenuation == 1)
 
-        // 50 % on the speaker: −8 dB, all of it attenuation.
-        let attenuated = PlaybackVolume.gain(forLevel: 0.5, route: .speaker)
+        // 25 % on the speaker: −9 dB, all of it attenuation.
+        let attenuated = PlaybackVolume.gain(forLevel: 0.25, route: .speaker)
         #expect(attenuated.boostDecibels == 0)
-        #expect(abs(attenuated.decibels - -8) < 1e-9)
+        #expect(abs(attenuated.decibels - -9) < 1e-9)
+
+        // 50 % on the receiver: −8 dB, all of it attenuation.
+        let receiver = PlaybackVolume.gain(forLevel: 0.5, route: .receiver)
+        #expect(receiver.boostDecibels == 0)
+        #expect(abs(receiver.decibels - -8) < 1e-9)
 
         // Bluetooth never gets boost.
         for step in 1...100 {
