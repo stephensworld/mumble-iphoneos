@@ -2186,12 +2186,12 @@
         }
       }
     },
-    "The volume follows a decibel scale: 100 % is full level, 50 % is −26 dB. A limiter keeps several speakers at once from overdriving. Echo cancellation, speaker and recording method take effect on the next connection. Without low latency, a tap with a buffer of about 100 ms is used." : {
+    "The volume follows a decibel scale: 100 % is full level, 50 % is −26 dB. A limiter keeps several speakers at once from overdriving. Echo cancellation and recording method take effect on the next connection, the speaker setting immediately. Without low latency, a tap with a buffer of about 100 ms is used." : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Die Lautstärke folgt einer Dezibel-Skala: 100 % ist voller Pegel, 50 % sind −26 dB. Ein Begrenzer verhindert Übersteuerung, wenn mehrere gleichzeitig sprechen. Echounterdrückung, Lautsprecher und Aufnahmeart wirken beim nächsten Verbinden. Ohne geringe Latenz wird ein Tap mit etwa 100 ms Puffer verwendet."
+            "value" : "Die Lautstärke folgt einer Dezibel-Skala: 100 % ist voller Pegel, 50 % sind −26 dB. Ein Begrenzer verhindert Übersteuerung, wenn mehrere gleichzeitig sprechen. Echounterdrückung und Aufnahmeart wirken beim nächsten Verbinden, der Lautsprecher sofort. Ohne geringe Latenz wird ein Tap mit etwa 100 ms Puffer verwendet."
           }
         }
       }

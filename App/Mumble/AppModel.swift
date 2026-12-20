@@ -537,7 +537,11 @@ final class AppModel {
         client?.transmitSettings = settings
         if let output {
             let volume = AppSettings.playbackVolume
-            Task { await output.setVolume(volume) }
+            let preferSpeaker = AppSettings.audioOptions.preferSpeaker
+            Task {
+                await output.setVolume(volume)
+                await output.setPreferSpeaker(preferSpeaker)
+            }
         }
         if isSessionActive {
             hardwareButtons.update(enabled: AppSettings.headsetButtonPushToTalk, title: currentChannelTitle,
@@ -646,6 +650,8 @@ final class AppModel {
                     : "Interruption ended, audio paused (resumes in the foreground)")
         case .routeChanged(let reason, let output):
             log.add("Audio route: \(reason) → \(output)")
+        case .speakerRouting(let text):
+            log.add("Audio route: \(text)")
         case .restarted(let reason):
             isAudioSuspended = false
             log.add("Audio engine restarted (\(reason))")

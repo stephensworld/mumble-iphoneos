@@ -85,7 +85,7 @@ struct SettingsView: View {
                 } header: {
                     Text("Audio")
                 } footer: {
-                    Text("The volume follows a decibel scale: 100 % is full level, 50 % is −26 dB. A limiter keeps several speakers at once from overdriving. Echo cancellation, speaker and recording method take effect on the next connection. Without low latency, a tap with a buffer of about 100 ms is used.")
+                    Text("The volume follows a decibel scale: 100 % is full level, 50 % is −26 dB. A limiter keeps several speakers at once from overdriving. Echo cancellation and recording method take effect on the next connection, the speaker setting immediately. Without low latency, a tap with a buffer of about 100 ms is used.")
                 }
 
                 Section {
@@ -147,6 +147,7 @@ struct SettingsView: View {
             .onChange(of: vadThreshold) { model.settingsChanged() }
             .onChange(of: vadHoldMilliseconds) { model.settingsChanged() }
             .onChange(of: playbackVolume) { model.settingsChanged() }
+            .onChange(of: preferSpeaker) { model.settingsChanged() }
             .onChange(of: headsetButton) { model.settingsChanged() }
             .onChange(of: bluetoothMic) { model.settingsChanged() }
             .onChange(of: transmitTimeLimit) { model.settingsChanged() }

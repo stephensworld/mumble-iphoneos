@@ -68,6 +68,9 @@ public actor VoiceAudioEngine {
         case interruptionEnded(resumed: Bool)
         /// Audio route changed (reason, new output).
         case routeChanged(reason: String, output: String)
+        /// Decision about the speaker override, once per change (e.g.
+        /// "speaker forced (start)").
+        case speakerRouting(String)
         /// The engine was stopped and runs again (with the reason).
         case restarted(reason: String)
         /// Recording format of the hardware.
@@ -87,7 +90,9 @@ public actor VoiceAudioEngine {
     public static let maximumQueuedBuffers = 15
 
     public nonisolated let events: AsyncStream<Event>
-    public let options: Options
+    /// `preferSpeaker` can be changed while running (`setPreferSpeaker`),
+    /// the others take effect on the next start.
+    public private(set) var options: Options
     /// The engine renders right now (asks `AVAudioEngine` itself).
     public var isRunning: Bool { engine.isRunning }
     /// Recording is part of the engine (independent of transmitting).
@@ -119,6 +124,12 @@ public actor VoiceAudioEngine {
     private var limiter = AudioRestartLimiter()
     /// Counts configuration changes for the log.
     private var configurationChanges = 0
+    /// Our `overrideOutputAudioPort(.speaker)` is in effect.
+    private var speakerOverridden = false
+    /// Limits forcing the speaker, so that an override that does not stick
+    /// cannot turn into a loop with its own route change notification.
+    private var speakerForceLimiter = AudioRestartLimiter(minimumInterval: .zero, maximumBurst: 4,
+                                                          window: .seconds(5))
 
     /// A session runs: the engine is supposed to render.
     private var isNeeded: Bool { consumeTask != nil || isCapturing }
@@ -247,6 +258,7 @@ public actor VoiceAudioEngine {
         engine.stop()
         isCapturing = false
         interrupted = false
+        speakerOverridden = false
         log("engine stopped (session ended)")
 #if os(iOS)
         do {
@@ -330,7 +342,38 @@ public actor VoiceAudioEngine {
         case .activateAndRestart, .reconfigureAndRebuild:
             try? restart(reason: isForeground ? "foreground" : "background")
         }
+#if os(iOS)
+        if isForeground {
+            speakerForceLimiter.reset()
+            applySpeakerRouting(trigger: "foreground")
+        }
+#endif
         return action
+    }
+
+    /// Switches between speaker and receiver while running. Changes the
+    /// category options only if `.defaultToSpeaker` differs, then checks
+    /// the route (speaker override if it is still on the receiver).
+    public func setPreferSpeaker(_ preferSpeaker: Bool) {
+        guard options.preferSpeaker != preferSpeaker else { return }
+        options.preferSpeaker = preferSpeaker
+#if os(iOS)
+        guard isNeeded else { return }
+        let session = AVAudioSession.sharedInstance()
+        if isCapturing, session.category == .playAndRecord,
+           session.categoryOptions.contains(.defaultToSpeaker) != preferSpeaker {
+            do {
+                try session.setCategory(.playAndRecord, mode: session.mode, options: captureCategoryOptions)
+                // A category change removes any override.
+                speakerOverridden = false
+                log("category options changed (speaker setting): \(Self.sessionDescription)")
+            } catch {
+                log("changing category options failed (speaker setting): \(Self.describe(error))")
+            }
+        }
+        speakerForceLimiter.reset()
+        applySpeakerRouting(trigger: "setting")
+#endif
     }
 
     /// Short state for the log (engine, recording, session, route).
@@ -368,20 +411,22 @@ public actor VoiceAudioEngine {
         do {
             if isCapturing {
                 // HFP for headsets with a microphone, A2DP for playback only.
-                var options: AVAudioSession.CategoryOptions = [Self.bluetoothHFP, .allowBluetoothA2DP]
-                if self.options.preferSpeaker { options.insert(.defaultToSpeaker) }
-                try session.setCategory(.playAndRecord, mode: .voiceChat, options: options)
+                try session.setCategory(.playAndRecord, mode: .voiceChat, options: captureCategoryOptions)
             } else {
                 try session.setCategory(.playback, mode: .default, options: [])
             }
             try? session.setPreferredSampleRate(Double(MumbleAudioFormat.sampleRate))
             try? session.setPreferredIOBufferDuration(0.005)
+            // setCategory removes an earlier override.
+            speakerOverridden = false
             try session.setActive(true)
             log("session activated (\(reason)): \(Self.sessionDescription)")
         } catch {
             log("session activation failed (\(reason)): \(Self.describe(error)), \(Self.sessionDescription)")
             throw error
         }
+        speakerForceLimiter.reset()
+        applySpeakerRouting(trigger: reason)
 #endif
     }
 
@@ -396,10 +441,67 @@ public actor VoiceAudioEngine {
             log("session activation failed (\(reason)): \(Self.describe(error)), \(Self.sessionDescription)")
             throw error
         }
+        applySpeakerRouting(trigger: reason)
 #endif
     }
 
 #if os(iOS)
+    /// Category options for recording: HFP for headsets with a microphone,
+    /// A2DP for playback only, and the speaker if preferred.
+    private var captureCategoryOptions: AVAudioSession.CategoryOptions {
+        var options: AVAudioSession.CategoryOptions = [Self.bluetoothHFP, .allowBluetoothA2DP]
+        if self.options.preferSpeaker { options.insert(.defaultToSpeaker) }
+        return options
+    }
+
+    /// Checks the current route and forces the built-in speaker if it is
+    /// on the receiver alone and the setting asks for the speaker; removes
+    /// our override if the setting is off or an external device appeared.
+    /// Logs only when something is done. The route change caused by the
+    /// override itself finds the speaker and does nothing, so no loop.
+    private func applySpeakerRouting(trigger: String, newDeviceAvailable: Bool = false, followUp: Bool = true) {
+        guard isNeeded else { return }
+        let session = AVAudioSession.sharedInstance()
+        let outputs = session.currentRoute.outputs.map { SpeakerRouting.Output(portType: $0.portType.rawValue) }
+        let decision = SpeakerRouting.decide(preferSpeaker: options.preferSpeaker, outputs: outputs,
+                                             isOverridden: speakerOverridden,
+                                             canOverride: session.category == .playAndRecord,
+                                             newDeviceAvailable: newDeviceAvailable)
+        switch decision {
+        case .keep:
+            return
+        case .forceSpeaker:
+            switch speakerForceLimiter.request(at: .now) {
+            case .allowed, .tooSoon:
+                break
+            case .exhausted(let isFirstRefusal):
+                if isFirstRefusal {
+                    eventContinuation.yield(.speakerRouting("speaker override does not stick, giving up until "
+                                                            + "the next start, foreground or setting change"))
+                }
+                return
+            }
+            do {
+                try session.overrideOutputAudioPort(.speaker)
+                speakerOverridden = true
+                eventContinuation.yield(.speakerRouting("speaker forced (\(trigger))"))
+            } catch {
+                eventContinuation.yield(.speakerRouting("speaker override failed (\(trigger)): \(Self.describe(error))"))
+            }
+        case .clearOverride:
+            do {
+                try session.overrideOutputAudioPort(.none)
+            } catch {
+                eventContinuation.yield(.speakerRouting("removing speaker override failed (\(trigger)): "
+                                                        + Self.describe(error)))
+            }
+            speakerOverridden = false
+            eventContinuation.yield(.speakerRouting("speaker override removed (\(trigger))"))
+            // Without the override the route may fall back to the receiver.
+            if followUp { applySpeakerRouting(trigger: trigger, followUp: false) }
+        }
+    }
+
     /// Bluetooth headsets with a microphone (HFP). Since iOS 18 under the new
     /// name `.allowBluetoothHFP`; `.allowBluetooth` is deprecated.
     private static var bluetoothHFP: AVAudioSession.CategoryOptions {
@@ -456,6 +558,10 @@ public actor VoiceAudioEngine {
             try engine.start()
             lastError = nil
             log("engine started (\(reason)): \(engineDescription)")
+#if os(iOS)
+            // Voice processing and a new engine can move the route.
+            applySpeakerRouting(trigger: "engine started, \(reason)")
+#endif
         } catch {
             log("engine start failed (\(reason)): \(Self.describe(error))")
             throw error
@@ -747,7 +853,10 @@ public actor VoiceAudioEngine {
             let output = session.currentRoute.outputs
                 .map { "\($0.portName) (\($0.portType.rawValue))" }.joined(separator: ", ")
                 + ", \(Int(session.sampleRate)) Hz"
-            Task { await engine?.routeChanged(reason: Self.describe(reason), output: output) }
+            Task {
+                await engine?.routeChanged(reason: Self.describe(reason), output: output,
+                                           newDeviceAvailable: reason == .newDeviceAvailable)
+            }
         }
     }
 
@@ -800,8 +909,9 @@ public actor VoiceAudioEngine {
         }
     }
 
-    private func routeChanged(reason: String, output: String) {
+    private func routeChanged(reason: String, output: String, newDeviceAvailable: Bool) {
         eventContinuation.yield(.routeChanged(reason: reason, output: output))
+        applySpeakerRouting(trigger: "route change: \(reason)", newDeviceAvailable: newDeviceAvailable)
     }
 #endif
 
