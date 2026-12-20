@@ -2186,12 +2186,12 @@
         }
       }
     },
-    "The volume follows a decibel scale: 100 % is full level, 50 % is −26 dB. A limiter keeps several speakers at once from overdriving. Echo cancellation and recording method take effect on the next connection, the speaker setting immediately. Without low latency, a tap with a buffer of about 100 ms is used." : {
+    "The volume is kept separately for Bluetooth, speaker, receiver and headphones (wired, USB and others); the slider sets the one of the current output, which applies whenever audio goes there. It follows a decibel scale: 100 % is full level, 50 % is −26 dB. A limiter keeps several speakers at once from overdriving. Echo cancellation and recording method take effect on the next connection, the speaker setting immediately. Without low latency, a tap with a buffer of about 100 ms is used." : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Die Lautstärke folgt einer Dezibel-Skala: 100 % ist voller Pegel, 50 % sind −26 dB. Ein Begrenzer verhindert Übersteuerung, wenn mehrere gleichzeitig sprechen. Echounterdrückung und Aufnahmeart wirken beim nächsten Verbinden, der Lautsprecher sofort. Ohne geringe Latenz wird ein Tap mit etwa 100 ms Puffer verwendet."
+            "value" : "Die Lautstärke wird getrennt für Bluetooth, Lautsprecher, Hörmuschel und Kopfhörer (kabelgebunden, USB und andere) gespeichert; der Regler stellt die des aktuellen Ausgangs ein, die immer gilt, wenn der Ton dorthin geht. Sie folgt einer Dezibel-Skala: 100 % ist voller Pegel, 50 % sind −26 dB. Ein Begrenzer verhindert Übersteuerung, wenn mehrere gleichzeitig sprechen. Echounterdrückung und Aufnahmeart wirken beim nächsten Verbinden, der Lautsprecher sofort. Ohne geringe Latenz wird ein Tap mit etwa 100 ms Puffer verwendet."
           }
         }
       }
@@ -2471,22 +2471,42 @@
         }
       }
     },
-    "Volume" : {
+    "Volume (Bluetooth)" : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Lautstärke"
+            "value" : "Lautstärke (Bluetooth)"
           }
         }
       }
     },
-    "Volume %lld %%" : {
+    "Volume (Headphones)" : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Lautstärke %lld %%"
+            "value" : "Lautstärke (Kopfhörer)"
+          }
+        }
+      }
+    },
+    "Volume (Receiver)" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lautstärke (Hörmuschel)"
+          }
+        }
+      }
+    },
+    "Volume (Speaker)" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lautstärke (Lautsprecher)"
           }
         }
       }

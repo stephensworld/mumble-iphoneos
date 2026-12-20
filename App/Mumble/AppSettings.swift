@@ -18,8 +18,14 @@ enum AppSettings {
         static let voiceProcessing = "voiceProcessing"
         static let lowLatencyCapture = "lowLatencyCapture"
         static let preferSpeaker = "preferSpeaker"
-        /// Slider position 0…1 on a decibel scale (see `PlaybackVolume`).
-        static let playbackVolumeLevel = "playbackVolumeLevel"
+        /// Slider position 0…1 on a decibel scale (see `PlaybackVolume`),
+        /// one per kind of output (see `playbackVolumeLevel(for:)`).
+        static func playbackVolumeLevel(for route: PlaybackRoute) -> String {
+            "playbackVolumeLevel.\(route.rawValue)"
+        }
+        /// Former single slider position, calibrated for a Bluetooth hand
+        /// microphone; migrated into the Bluetooth volume by `migrate()`.
+        static let legacyPlaybackVolumeLevel = "playbackVolumeLevel"
         /// Former linear volume 0…1; migrated by `migrate()`.
         static let legacyPlaybackVolume = "playbackVolume"
         static let notificationSounds = "notificationSounds"
@@ -39,7 +45,6 @@ enum AppSettings {
         static let voiceProcessing = true
         static let lowLatencyCapture = true
         static let preferSpeaker = true
-        static let playbackVolumeLevel = PlaybackVolume.defaultLevel
         static let notificationSounds = false
         static let defaultCertificate = ""
         static let headsetButtonPushToTalk = false
@@ -81,18 +86,30 @@ enum AppSettings {
         )
     }
 
-    /// Linear playback gain from the slider position.
-    static var playbackVolume: Float {
-        Float(PlaybackVolume.gain(forLevel: value(Key.playbackVolumeLevel, Default.playbackVolumeLevel)))
+    /// Playback volume (slider positions) for every kind of output.
+    static var playbackLevels: PlaybackLevels {
+        var levels = PlaybackLevels()
+        for route in PlaybackRoute.allCases {
+            if let level = defaults.object(forKey: Key.playbackVolumeLevel(for: route)) as? Double {
+                levels[route] = level
+            }
+        }
+        return levels
     }
 
     /// Converts settings of earlier versions once; call before the first view.
     static func migrate() {
         if let legacy = defaults.object(forKey: Key.legacyPlaybackVolume) as? Double {
-            if defaults.object(forKey: Key.playbackVolumeLevel) == nil {
-                defaults.set(PlaybackVolume.migratedLevel(fromLinearGain: legacy), forKey: Key.playbackVolumeLevel)
+            if defaults.object(forKey: Key.legacyPlaybackVolumeLevel) == nil {
+                defaults.set(PlaybackVolume.migratedLevel(fromLinearGain: legacy), forKey: Key.legacyPlaybackVolumeLevel)
             }
             defaults.removeObject(forKey: Key.legacyPlaybackVolume)
+        }
+        // The single volume was set for the Bluetooth hand microphone.
+        if let level = defaults.object(forKey: Key.legacyPlaybackVolumeLevel) as? Double {
+            let bluetooth = Key.playbackVolumeLevel(for: .bluetooth)
+            if defaults.object(forKey: bluetooth) == nil { defaults.set(level, forKey: bluetooth) }
+            defaults.removeObject(forKey: Key.legacyPlaybackVolumeLevel)
         }
     }
 

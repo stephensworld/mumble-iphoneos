@@ -72,6 +72,17 @@ final class AppModel {
     private(set) var reconnectStatus: ReconnectStatus?
     /// Audio not resumed by itself after an interruption.
     private(set) var isAudioSuspended = false
+    /// Kind of output the playback goes to; the volume slider in the
+    /// settings edits the volume of this kind.
+    private(set) var playbackRoute = VoiceAudioEngine.expectedPlaybackRoute(
+        preferSpeaker: AppSettings.audioOptions.preferSpeaker)
+
+    /// Without audio session: the kind of output the next session will
+    /// use (the engine reports it while running).
+    func refreshPlaybackRoute() {
+        guard output == nil else { return }
+        playbackRoute = VoiceAudioEngine.expectedPlaybackRoute(preferSpeaker: AppSettings.audioOptions.preferSpeaker)
+    }
     /// Current network path (for the status line).
     private(set) var networkPath: NetworkPathSnapshot?
 
@@ -330,7 +341,7 @@ final class AppModel {
                 self.audioError = String(localized: "No microphone permission")
             }
             do {
-                await output.setVolume(AppSettings.playbackVolume)
+                await output.setPlaybackLevels(AppSettings.playbackLevels)
                 // Without a source at first; replacePlayback attaches playback
                 // to the respective client.
                 let silence = AsyncStream<DecodedVoiceFrame> { $0.finish() }
@@ -387,7 +398,10 @@ final class AppModel {
         audioStart = nil
         if let output {
             self.output = nil
-            Task { await output.stop() }
+            Task {
+                await output.stop()
+                self.refreshPlaybackRoute()
+            }
         }
         if cause == .requested {
             connectionState = .disconnected(reason: nil)
@@ -536,12 +550,14 @@ final class AppModel {
         bluetoothMic.update(enabled: AppSettings.bluetoothMicPushToTalk)
         client?.transmitSettings = settings
         if let output {
-            let volume = AppSettings.playbackVolume
+            let levels = AppSettings.playbackLevels
             let preferSpeaker = AppSettings.audioOptions.preferSpeaker
             Task {
-                await output.setVolume(volume)
+                await output.setPlaybackLevels(levels)
                 await output.setPreferSpeaker(preferSpeaker)
             }
+        } else {
+            refreshPlaybackRoute()
         }
         if isSessionActive {
             hardwareButtons.update(enabled: AppSettings.headsetButtonPushToTalk, title: currentChannelTitle,
@@ -652,6 +668,9 @@ final class AppModel {
             log.add("Audio route: \(reason) → \(output)")
         case .speakerRouting(let text):
             log.add("Audio route: \(text)")
+        case .playbackRoute(let route, let level):
+            playbackRoute = route
+            log.add("Audio output: \(route.rawValue), volume \(Int((level * 100).rounded())) %")
         case .restarted(let reason):
             isAudioSuspended = false
             log.add("Audio engine restarted (\(reason))")

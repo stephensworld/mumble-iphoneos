@@ -19,7 +19,14 @@ struct SettingsView: View {
     @AppStorage(AppSettings.Key.voiceProcessing) private var voiceProcessing = AppSettings.Default.voiceProcessing
     @AppStorage(AppSettings.Key.lowLatencyCapture) private var lowLatencyCapture = AppSettings.Default.lowLatencyCapture
     @AppStorage(AppSettings.Key.preferSpeaker) private var preferSpeaker = AppSettings.Default.preferSpeaker
-    @AppStorage(AppSettings.Key.playbackVolumeLevel) private var playbackVolume = AppSettings.Default.playbackVolumeLevel
+    @AppStorage(AppSettings.Key.playbackVolumeLevel(for: .bluetooth))
+    private var bluetoothVolume = PlaybackRoute.bluetooth.defaultLevel
+    @AppStorage(AppSettings.Key.playbackVolumeLevel(for: .speaker))
+    private var speakerVolume = PlaybackRoute.speaker.defaultLevel
+    @AppStorage(AppSettings.Key.playbackVolumeLevel(for: .receiver))
+    private var receiverVolume = PlaybackRoute.receiver.defaultLevel
+    @AppStorage(AppSettings.Key.playbackVolumeLevel(for: .wired))
+    private var wiredVolume = PlaybackRoute.wired.defaultLevel
     @AppStorage(AppSettings.Key.notificationSounds) private var notificationSounds = AppSettings.Default.notificationSounds
     @AppStorage(AppSettings.Key.headsetButtonPushToTalk) private var headsetButton = AppSettings.Default.headsetButtonPushToTalk
     @AppStorage(AppSettings.Key.bluetoothMicPushToTalk) private var bluetoothMic = AppSettings.Default.bluetoothMicPushToTalk
@@ -75,9 +82,9 @@ struct SettingsView: View {
 
                 Section {
                     VStack(alignment: .leading) {
-                        Text("Volume \(Int((playbackVolume * 100).rounded())) %")
-                        Slider(value: $playbackVolume, in: 0...1, step: 0.01)
-                            .accessibilityLabel("Volume")
+                        Text(verbatim: "\(Self.volumeTitle(model.playbackRoute)) \(Int((playbackVolume.wrappedValue * 100).rounded())) %")
+                        Slider(value: playbackVolume, in: 0...1, step: 0.01)
+                            .accessibilityLabel(Self.volumeTitle(model.playbackRoute))
                     }
                     Toggle("Echo Cancellation", isOn: $voiceProcessing)
                     Toggle("Speaker Instead of Receiver", isOn: $preferSpeaker)
@@ -85,7 +92,7 @@ struct SettingsView: View {
                 } header: {
                     Text("Audio")
                 } footer: {
-                    Text("The volume follows a decibel scale: 100 % is full level, 50 % is −26 dB. A limiter keeps several speakers at once from overdriving. Echo cancellation and recording method take effect on the next connection, the speaker setting immediately. Without low latency, a tap with a buffer of about 100 ms is used.")
+                    Text("The volume is kept separately for Bluetooth, speaker, receiver and headphones (wired, USB and others); the slider sets the one of the current output, which applies whenever audio goes there. It follows a decibel scale: 100 % is full level, 50 % is −26 dB. A limiter keeps several speakers at once from overdriving. Echo cancellation and recording method take effect on the next connection, the speaker setting immediately. Without low latency, a tap with a buffer of about 100 ms is used.")
                 }
 
                 Section {
@@ -146,11 +153,34 @@ struct SettingsView: View {
             .onChange(of: transmitVolume) { model.settingsChanged() }
             .onChange(of: vadThreshold) { model.settingsChanged() }
             .onChange(of: vadHoldMilliseconds) { model.settingsChanged() }
-            .onChange(of: playbackVolume) { model.settingsChanged() }
+            .onChange(of: bluetoothVolume) { model.settingsChanged() }
+            .onChange(of: speakerVolume) { model.settingsChanged() }
+            .onChange(of: receiverVolume) { model.settingsChanged() }
+            .onChange(of: wiredVolume) { model.settingsChanged() }
+            .onAppear { model.refreshPlaybackRoute() }
             .onChange(of: preferSpeaker) { model.settingsChanged() }
             .onChange(of: headsetButton) { model.settingsChanged() }
             .onChange(of: bluetoothMic) { model.settingsChanged() }
             .onChange(of: transmitTimeLimit) { model.settingsChanged() }
+        }
+    }
+
+    /// Volume of the current kind of output.
+    private var playbackVolume: Binding<Double> {
+        switch model.playbackRoute {
+        case .bluetooth: $bluetoothVolume
+        case .speaker: $speakerVolume
+        case .receiver: $receiverVolume
+        case .wired: $wiredVolume
+        }
+    }
+
+    private static func volumeTitle(_ route: PlaybackRoute) -> String {
+        switch route {
+        case .bluetooth: String(localized: "Volume (Bluetooth)")
+        case .speaker: String(localized: "Volume (Speaker)")
+        case .receiver: String(localized: "Volume (Receiver)")
+        case .wired: String(localized: "Volume (Headphones)")
         }
     }
 

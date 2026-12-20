@@ -71,6 +71,9 @@ public actor VoiceAudioEngine {
         /// Decision about the speaker override, once per change (e.g.
         /// "speaker forced (start)").
         case speakerRouting(String)
+        /// The playback went to another kind of output; its own volume
+        /// (slider position) applies now.
+        case playbackRoute(PlaybackRoute, level: Double)
         /// The engine was stopped and runs again (with the reason).
         case restarted(reason: String)
         /// Recording format of the hardware.
@@ -93,6 +96,8 @@ public actor VoiceAudioEngine {
     /// `preferSpeaker` can be changed while running (`setPreferSpeaker`),
     /// the others take effect on the next start.
     public private(set) var options: Options
+    /// Kind of output the playback goes to; `nil` before the start.
+    public private(set) var playbackRoute: PlaybackRoute?
     /// The engine renders right now (asks `AVAudioEngine` itself).
     public var isRunning: Bool { engine.isRunning }
     /// Recording is part of the engine (independent of transmitting).
@@ -116,7 +121,13 @@ public actor VoiceAudioEngine {
     /// if the audio unit is unavailable (then connected directly).
     private var playbackLimiter: AVAudioUnitEffect?
     private var limiterUnavailableLogged = false
-    private var volume: Float = 1
+    /// Volume per kind of output (see `PlaybackRoute`).
+    private var levels = PlaybackLevels()
+    /// Successful engine starts, so that a check can tell whether a
+    /// restart happened in the meantime.
+    private var engineStarts = 0
+    /// Check after a change of the speaker setting.
+    private var pendingSettingCheck: Task<Void, Never>?
     private var interrupted = false
     /// Debounced check after a configuration change.
     private var pendingRecovery: Task<Void, Never>?
@@ -254,8 +265,11 @@ public actor VoiceAudioEngine {
         observers.removeAll()
         pendingRecovery?.cancel()
         pendingRecovery = nil
+        pendingSettingCheck?.cancel()
+        pendingSettingCheck = nil
         tearDownGraph()
         engine.stop()
+        playbackRoute = nil
         isCapturing = false
         interrupted = false
         speakerOverridden = false
@@ -270,14 +284,44 @@ public actor VoiceAudioEngine {
 #endif
     }
 
-    /// Overall playback volume as linear gain (0…1), applied after the
-    /// limiter; see `PlaybackVolume` for the slider mapping.
-    public func setVolume(_ volume: Float) {
-        self.volume = max(0, min(1, volume))
+    /// Volume per kind of output as slider positions (see `PlaybackVolume`),
+    /// applied after the limiter; the one of the current output takes
+    /// effect immediately, the others on the next route change.
+    public func setPlaybackLevels(_ levels: PlaybackLevels) {
+        self.levels = levels
+        applyPlaybackRoute()
+    }
+
+    /// Determines the current kind of output and applies its volume.
+    /// Reports a change of the kind once.
+    private func applyPlaybackRoute() {
+        guard isNeeded else { return }
+#if os(iOS)
+        let outputs = AVAudioSession.sharedInstance().currentRoute.outputs.map(\.portType.rawValue)
+        // Without outputs (during a change) the previous kind stays.
+        let route = PlaybackRoute(outputPortTypes: outputs) ?? playbackRoute ?? .speaker
+#else
+        let route = PlaybackRoute.speaker
+#endif
+        if route != playbackRoute {
+            playbackRoute = route
+            eventContinuation.yield(.playbackRoute(route, level: levels[route]))
+        }
         // Before the start the mixer is not touched: creating it would
         // connect it with the format of a session that is not configured
         // yet. `startEngine` applies the volume.
-        if engine.isRunning { engine.mainMixerNode.outputVolume = self.volume }
+        if engine.isRunning { engine.mainMixerNode.outputVolume = Float(levels.gain(for: route)) }
+    }
+
+    /// Kind of output the playback will go to, also without a session (see
+    /// `PlaybackRoute.expected`), for the settings.
+    public nonisolated static func expectedPlaybackRoute(preferSpeaker: Bool) -> PlaybackRoute {
+#if os(iOS)
+        let outputs = AVAudioSession.sharedInstance().currentRoute.outputs.map(\.portType.rawValue)
+        return PlaybackRoute.expected(outputPortTypes: outputs, preferSpeaker: preferSpeaker)
+#else
+        return .speaker
+#endif
     }
 
     /// Removes the player of a speaker, e.g. when they leave the server.
@@ -360,12 +404,14 @@ public actor VoiceAudioEngine {
 #if os(iOS)
         guard isNeeded else { return }
         let session = AVAudioSession.sharedInstance()
+        var categoryChanged = false
         if isCapturing, session.category == .playAndRecord,
            session.categoryOptions.contains(.defaultToSpeaker) != preferSpeaker {
             do {
                 try session.setCategory(.playAndRecord, mode: session.mode, options: captureCategoryOptions)
                 // A category change removes any override.
                 speakerOverridden = false
+                categoryChanged = true
                 log("category options changed (speaker setting): \(Self.sessionDescription)")
             } catch {
                 log("changing category options failed (speaker setting): \(Self.describe(error))")
@@ -373,8 +419,43 @@ public actor VoiceAudioEngine {
         }
         speakerForceLimiter.reset()
         applySpeakerRouting(trigger: "setting")
+        applyPlaybackRoute()
+        // Changing the category options of the active session (and removing
+        // the override) moves the route under the running engine. The
+        // configuration change that should follow does not always arrive,
+        // and with voice processing the engine may keep "running" without
+        // rendering. Therefore check once the route has settled.
+        let startsBefore = engineStarts
+        pendingSettingCheck?.cancel()
+        pendingSettingCheck = Task { [weak self] in
+            do { try await Task.sleep(for: Self.settingCheckDelay) } catch { return }
+            await self?.checkAfterSpeakerSetting(startsBefore: startsBefore, categoryChanged: categoryChanged)
+        }
 #endif
     }
+
+    /// Waiting time after a change of the speaker setting before the engine
+    /// is checked; longer than `configurationChangeDelay`, so that the
+    /// regular recovery comes first.
+    public static let settingCheckDelay: Duration = .milliseconds(900)
+
+#if os(iOS)
+    /// After a change of the speaker setting: if the engine was not started
+    /// again in the meantime and the category changed under it (or it
+    /// stopped), it is restarted in place. Logs the resulting route.
+    private func checkAfterSpeakerSetting(startsBefore: Int, categoryChanged: Bool) {
+        guard !Task.isCancelled else { return }
+        pendingSettingCheck = nil
+        guard isNeeded, !interrupted else { return }
+        if engineStarts == startsBefore, pendingRecovery == nil, categoryChanged || !engine.isRunning {
+            restartStoppedEngine(reason: "speaker setting")
+        }
+        applySpeakerRouting(trigger: "setting check")
+        applyPlaybackRoute()
+        log("speaker setting \(options.preferSpeaker ? "on" : "off") applied: engine "
+            + "\(engine.isRunning ? "running" : "stopped"), \(Self.sessionDescription)")
+    }
+#endif
 
     /// Short state for the log (engine, recording, session, route).
     public func diagnostics() -> String {
@@ -552,11 +633,13 @@ public actor VoiceAudioEngine {
         do {
             if isCapturing { try setUpCapture() }
             // Accessing the mixer connects it to the output.
-            engine.mainMixerNode.outputVolume = volume
+            _ = engine.mainMixerNode
             connectPlaybackBus()
             engine.prepare()
             try engine.start()
+            engineStarts += 1
             lastError = nil
+            applyPlaybackRoute()
             log("engine started (\(reason)): \(engineDescription)")
 #if os(iOS)
             // Voice processing and a new engine can move the route.
@@ -912,6 +995,7 @@ public actor VoiceAudioEngine {
     private func routeChanged(reason: String, output: String, newDeviceAvailable: Bool) {
         eventContinuation.yield(.routeChanged(reason: reason, output: output))
         applySpeakerRouting(trigger: "route change: \(reason)", newDeviceAvailable: newDeviceAvailable)
+        applyPlaybackRoute()
     }
 #endif
 
