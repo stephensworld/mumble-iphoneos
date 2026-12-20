@@ -92,7 +92,7 @@ struct SettingsView: View {
                 } header: {
                     Text("Audio")
                 } footer: {
-                    Text("The volume is kept separately for Bluetooth, speaker, receiver and headphones (wired, USB and others); the slider sets the one of the current output, which applies whenever audio goes there. It follows a decibel scale over 52 dB: on the speaker and receiver 100 % is +18 dB (50 % is −8 dB), on headphones +6 dB, on Bluetooth 0 dB. A limiter keeps the boost and several speakers at once from overdriving; above about 65 % on the speaker it compresses. Echo cancellation and recording method take effect on the next connection, the speaker setting immediately. Without low latency, a tap with a buffer of about 100 ms is used.")
+                    Text("The volume is kept separately for Bluetooth, speaker, receiver and headphones (wired, USB and others); the slider sets the one of the current output, which applies whenever audio goes there. It follows a decibel scale over 52 dB: on the speaker 100 % is +30 dB (50 % is +4 dB), on the receiver +18 dB, on headphones +6 dB, on Bluetooth 0 dB. A limiter keeps the boost and several speakers at once from overdriving; in the upper half on the speaker it compresses. Without echo cancellation the speaker plays like media (louder, the volume buttons set the media volume) as long as no Bluetooth device is connected. Echo cancellation and recording method take effect on the next connection, the speaker setting immediately. Without low latency, a tap with a buffer of about 100 ms is used.")
                 }
 
                 Section {

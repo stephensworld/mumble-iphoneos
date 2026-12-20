@@ -27,7 +27,9 @@ import os
 /// **Lifecycle** (like a voice chat app, see `AudioRecovery`):
 /// - `start(playing:capture:)` configures the audio session once
 ///   (`.playAndRecord` / `.voiceChat` with recording, `.playback` without
-///   microphone permission), activates it once and starts one engine with
+///   microphone permission; `.default` instead of `.voiceChat` on the
+///   built-in speaker without echo cancellation, see `SessionMode`),
+///   activates it once and starts one engine with
 ///   input and output. The input runs for the whole session; push-to-talk
 ///   and voice activity only gate encoding and sending. The running input
 ///   is what keeps iOS from suspending the app in the background.
@@ -142,6 +144,10 @@ public actor VoiceAudioEngine {
     /// cannot turn into a loop with its own route change notification.
     private var speakerForceLimiter = AudioRestartLimiter(minimumInterval: .zero, maximumBurst: 4,
                                                           window: .seconds(5))
+    /// Limits switching the session mode (see `SessionMode`), so that the
+    /// route changes caused by a switch cannot turn into a loop.
+    private var modeSwitchLimiter = AudioRestartLimiter(minimumInterval: .zero, maximumBurst: 4,
+                                                        window: .seconds(10))
 
     /// A session runs: the engine is supposed to render.
     private var isNeeded: Bool { consumeTask != nil || isCapturing }
@@ -400,7 +406,9 @@ public actor VoiceAudioEngine {
 #if os(iOS)
         if isForeground {
             speakerForceLimiter.reset()
+            modeSwitchLimiter.reset()
             applySpeakerRouting(trigger: "foreground")
+            applySessionMode(trigger: "foreground")
         }
 #endif
         return action
@@ -416,32 +424,25 @@ public actor VoiceAudioEngine {
         guard isNeeded else { return }
         let session = AVAudioSession.sharedInstance()
         var categoryChanged = false
-        if isCapturing, session.category == .playAndRecord,
-           session.categoryOptions.contains(.defaultToSpeaker) != preferSpeaker {
-            do {
-                try session.setCategory(.playAndRecord, mode: session.mode, options: captureCategoryOptions)
-                // A category change removes any override.
-                speakerOverridden = false
-                categoryChanged = true
-                log("category options changed (speaker setting): \(Self.sessionDescription)")
-            } catch {
-                log("changing category options failed (speaker setting): \(Self.describe(error))")
+        if isCapturing, session.category == .playAndRecord {
+            let mode = decidedSessionMode ?? session.mode
+            if session.categoryOptions.contains(.defaultToSpeaker) != preferSpeaker || session.mode != mode {
+                do {
+                    try session.setCategory(.playAndRecord, mode: mode, options: captureCategoryOptions)
+                    // A category change removes any override.
+                    speakerOverridden = false
+                    categoryChanged = true
+                    log("category options changed (speaker setting): \(Self.sessionDescription)")
+                } catch {
+                    log("changing category options failed (speaker setting): \(Self.describe(error))")
+                }
             }
         }
         speakerForceLimiter.reset()
+        modeSwitchLimiter.reset()
         applySpeakerRouting(trigger: "setting")
         applyPlaybackRoute()
-        // Changing the category options of the active session (and removing
-        // the override) moves the route under the running engine. The
-        // configuration change that should follow does not always arrive,
-        // and with voice processing the engine may keep "running" without
-        // rendering. Therefore check once the route has settled.
-        let startsBefore = engineStarts
-        pendingSettingCheck?.cancel()
-        pendingSettingCheck = Task { [weak self] in
-            do { try await Task.sleep(for: Self.settingCheckDelay) } catch { return }
-            await self?.checkAfterSpeakerSetting(startsBefore: startsBefore, categoryChanged: categoryChanged)
-        }
+        scheduleCategoryCheck(reason: "speaker setting", categoryChanged: categoryChanged)
 #endif
     }
 
@@ -451,19 +452,35 @@ public actor VoiceAudioEngine {
     public static let settingCheckDelay: Duration = .milliseconds(900)
 
 #if os(iOS)
-    /// After a change of the speaker setting: if the engine was not started
-    /// again in the meantime and the category changed under it (or it
-    /// stopped), it is restarted in place. Logs the resulting route.
-    private func checkAfterSpeakerSetting(startsBefore: Int, categoryChanged: Bool) {
+    /// Changing the category options or the mode of the active session (and
+    /// removing the override) moves the route under the running engine.
+    /// The configuration change that should follow does not always arrive,
+    /// and with voice processing the engine may keep "running" without
+    /// rendering. Therefore check once the route has settled.
+    private func scheduleCategoryCheck(reason: String, categoryChanged: Bool) {
+        let startsBefore = engineStarts
+        pendingSettingCheck?.cancel()
+        pendingSettingCheck = Task { [weak self] in
+            do { try await Task.sleep(for: Self.settingCheckDelay) } catch { return }
+            await self?.checkAfterCategoryChange(reason: reason, startsBefore: startsBefore,
+                                                 categoryChanged: categoryChanged)
+        }
+    }
+
+    /// After a change of the speaker setting or the mode: if the engine was
+    /// not started again in the meantime and the category changed under it
+    /// (or it stopped), it is restarted in place (playback chain connected
+    /// again with the new output format). Logs the resulting route.
+    private func checkAfterCategoryChange(reason: String, startsBefore: Int, categoryChanged: Bool) {
         guard !Task.isCancelled else { return }
         pendingSettingCheck = nil
         guard isNeeded, !interrupted else { return }
         if engineStarts == startsBefore, pendingRecovery == nil, categoryChanged || !engine.isRunning {
-            restartStoppedEngine(reason: "speaker setting")
+            restartStoppedEngine(reason: reason)
         }
-        applySpeakerRouting(trigger: "setting check")
+        applySpeakerRouting(trigger: "\(reason) check")
         applyPlaybackRoute()
-        log("speaker setting \(options.preferSpeaker ? "on" : "off") applied: engine "
+        log("\(reason) applied (speaker \(options.preferSpeaker ? "on" : "off")): engine "
             + "\(engine.isRunning ? "running" : "stopped"), \(Self.sessionDescription)")
     }
 #endif
@@ -518,7 +535,11 @@ public actor VoiceAudioEngine {
             throw error
         }
         speakerForceLimiter.reset()
+        modeSwitchLimiter.reset()
         applySpeakerRouting(trigger: reason)
+        // Decided on the active session, where the available inputs (a
+        // connected HFP device) are known; the engine starts afterwards.
+        applySessionMode(trigger: reason, checkEngine: false)
 #endif
     }
 
@@ -592,6 +613,55 @@ public actor VoiceAudioEngine {
             // Without the override the route may fall back to the receiver.
             if followUp { applySpeakerRouting(trigger: trigger, followUp: false) }
         }
+    }
+
+    /// Mode the session should have now (see `SessionMode`); `nil` while
+    /// the route has no outputs.
+    private var decidedSessionMode: AVAudioSession.Mode? {
+        let session = AVAudioSession.sharedInstance()
+        let decision = SessionMode.decide(
+            voiceProcessing: options.voiceProcessing, preferSpeaker: options.preferSpeaker,
+            outputPortTypes: session.currentRoute.outputs.map(\.portType.rawValue),
+            availableInputPortTypes: (session.availableInputs ?? []).map(\.portType.rawValue))
+        switch decision {
+        case .voiceChat?: return .voiceChat
+        case .default?: return .default
+        case nil: return nil
+        }
+    }
+
+    /// Switches the mode of the recording session if `SessionMode` asks for
+    /// another one (built-in speaker without echo cancellation: `.default`;
+    /// Bluetooth, other outputs, receiver or echo cancellation:
+    /// `.voiceChat`). Only the mode changes, with the same category options;
+    /// afterwards the speaker routing is checked again and, with
+    /// `checkEngine`, the engine like after the speaker setting.
+    private func applySessionMode(trigger: String, checkEngine: Bool = true) {
+        guard isCapturing, !interrupted else { return }
+        let session = AVAudioSession.sharedInstance()
+        guard session.category == .playAndRecord, let mode = decidedSessionMode, mode != session.mode else { return }
+        switch modeSwitchLimiter.request(at: .now) {
+        case .allowed, .tooSoon:
+            break
+        case .exhausted(let isFirstRefusal):
+            if isFirstRefusal {
+                log("session mode switch refused (\(trigger)): too many switches, keeping "
+                    + "\(Self.sessionDescription) until the next start, foreground or setting change")
+            }
+            return
+        }
+        do {
+            try session.setCategory(.playAndRecord, mode: mode, options: captureCategoryOptions)
+            // A category change removes any override.
+            speakerOverridden = false
+            log("session mode switched (\(trigger)): \(Self.sessionDescription)")
+        } catch {
+            log("switching session mode failed (\(trigger)): \(Self.describe(error))")
+            return
+        }
+        applySpeakerRouting(trigger: "mode switch, \(trigger)")
+        applyPlaybackRoute()
+        if checkEngine { scheduleCategoryCheck(reason: "mode switch", categoryChanged: true) }
     }
 
     /// Bluetooth headsets with a microphone (HFP). Since iOS 18 under the new
@@ -1049,6 +1119,7 @@ public actor VoiceAudioEngine {
         eventContinuation.yield(.routeChanged(reason: reason, output: output))
         applySpeakerRouting(trigger: "route change: \(reason)", newDeviceAvailable: newDeviceAvailable)
         applyPlaybackRoute()
+        applySessionMode(trigger: "route change: \(reason)")
     }
 #endif
 
