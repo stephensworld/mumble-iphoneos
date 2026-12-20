@@ -23,9 +23,11 @@ a connection loss, a ping timeout or a network change (Wi-Fi/cellular)
 the app reconnects by itself with increasing waiting times and restores
 channel and mute/deafen; resumption after calls, Siri and other audio
 apps; transmitting via the headset button, the shortcut "Talk On/Off"
-(Siri, Action button) and optionally via the system push-to-talk button
-of the Push to Talk framework; release configuration, placeholder icon,
-privacy manifest and export compliance information (`TESTFLIGHT.md`).
+(Siri, Action button), hold-to-talk with the PTT button of a Bluetooth LE
+hand microphone (GAIA) and optionally via the system
+push-to-talk button of the Push to Talk framework; release
+configuration, placeholder icon, privacy manifest and export compliance
+information (`TESTFLIGHT.md`).
 
 The app UI is in English with a German translation (String Catalogs).
 
@@ -41,7 +43,7 @@ The app UI is in English with a German translation (String Catalogs).
 | `MumbleTransport` | Protocol `ByteStreamTransport`, `ControlConnection` (framing, login, ping), `InMemoryTransport` for tests, `NetworkTransport` with Network.framework (Apple platforms only); `DatagramTransport` with `NetworkDatagramTransport` (UDP, Apple only) and `InMemoryDatagramTransport`; `NetworkPathSnapshot` (decision about reconnecting after a network change) and `NetworkPathMonitor` (Apple only) |
 | `COpus` | libopus 1.6.1 as a C target (unmodified sources, floating point, without SIMD/DNN) |
 | `MumbleAudio` | `OpusDecoder`/`OpusEncoder`, `JitterBuffer`, `VoiceReceiver` (decoder per speaker, 10 ms clock, PCM and talking state as `AsyncStream`), `VoiceActivityDetector`, `VoiceEncoder`/`VoiceTransmitter` (frames, packets, end marker, transmit modes), `VoiceAudioEngine` for playback and recording with AVAudioEngine (Apple only) |
-| `MumbleClient` | `VoiceChannel` (CryptSetup, UDP ping, choice of UDP/tunnel, resync) and `MumbleClient` as the facade for the app (also text messages, requesting descriptions, registering, disconnect reason and ping timeout); `ServerPinger` for the server list; `ReconnectPolicy` and `ReconnectSupervisor` (state machine for reconnecting with waiting times), `PushToTalkLatch` (push to talk from several sources with a maximum duration) |
+| `MumbleClient` | `VoiceChannel` (CryptSetup, UDP ping, choice of UDP/tunnel, resync) and `MumbleClient` as the facade for the app (also text messages, requesting descriptions, registering, disconnect reason and ping timeout); `ServerPinger` for the server list; `ReconnectPolicy` and `ReconnectSupervisor` (state machine for reconnecting with waiting times), `PushToTalkLatch` (push to talk from several sources with a maximum duration), `GAIAPacket` and `HandMicrophoneButton` (GAIA packets and PTT button of Bluetooth hand microphones) |
 | `MumbleCredentials` | DER encoding, self-signed client certificate (RSA 2048, SHA-256, CN = user name), `CertificateInfo`, reading and writing PKCS#12 (PBES2/AES, HMAC-SHA256); `IdentityKeychain` and `KeychainPasswordStore` for the keychain (Apple only) |
 | `MumbleKit` | Umbrella module for the app |
 

@@ -5,8 +5,11 @@ import SwiftUI
 import UIKit
 
 /// Test screen for Bluetooth LE hand microphones: find, connect, subscribe
-/// to everything and watch what arrives while pressing PTT.
+/// to everything and watch what arrives while pressing PTT. Push to talk
+/// via the hand microphone is paused while the screen is open, so that the
+/// two do not poll and acknowledge at the same time.
 struct BluetoothMicDiagnosticsView: View {
+    @Environment(AppModel.self) private var model
     @State private var diagnostics = BluetoothMicDiagnostics()
     @State private var hexInput = "00 0A 03 00"
 
@@ -61,7 +64,7 @@ struct BluetoothMicDiagnosticsView: View {
             } header: {
                 Text("Actions")
             } footer: {
-                Text("Buttons that send write to characteristic 1101 of the GAIA service. The connection is not used for transmitting yet.")
+                Text("Buttons that send write to characteristic 1101 of the GAIA service. Push to talk via the hand microphone is paused while this screen is open.")
             }
             .disabled(diagnostics.connectedID == nil)
 
@@ -87,8 +90,14 @@ struct BluetoothMicDiagnosticsView: View {
                 }
             }
         }
-        .onAppear { diagnostics.start() }
-        .onDisappear { diagnostics.stop() }
+        .onAppear {
+            model.bluetoothMic.setPaused(true)
+            diagnostics.start()
+        }
+        .onDisappear {
+            diagnostics.stop()
+            model.bluetoothMic.setPaused(false)
+        }
     }
 }
 

@@ -133,12 +133,17 @@ final class AppModel {
     /// reconnecting.
     private var restoreState: (channelID: UInt32, muted: Bool, deafened: Bool)?
 
-    /// Once when the app starts: wire up the headset button, prepare the
-    /// system push-to-talk button.
+    /// Once when the app starts: wire up the headset button and the
+    /// Bluetooth hand microphone, prepare the system push-to-talk button.
     func appLaunched() {
         hardwareButtons.onPress = { [weak self] in
             _ = self?.togglePushToTalk(source: .headset)
         }
+        bluetoothMic.onButton = { [weak self] pressed in
+            self?.setPushToTalk(pressed, source: .bluetoothMic)
+        }
+        bluetoothMic.onLog = { [weak self] text in self?.log.add(text) }
+        bluetoothMic.update(enabled: AppSettings.bluetoothMicPushToTalk)
         systemPushToTalk.start()
     }
 
@@ -528,6 +533,7 @@ final class AppModel {
         if settings.mode != .pushToTalk, latch.releaseAll() { applyLatch() }
         latch.timeLimit = AppSettings.transmitTimeLimit
         scheduleLatchExpiry()
+        bluetoothMic.update(enabled: AppSettings.bluetoothMicPushToTalk)
         client?.transmitSettings = settings
         if let output {
             let volume = AppSettings.playbackVolume
@@ -542,10 +548,13 @@ final class AppModel {
     // MARK: Transmitting
 
     /// Push-to-talk from all sources (screen, headset, shortcut, system
-    /// button).
+    /// button, Bluetooth hand microphone).
     private var latch = PushToTalkLatch(timeLimit: AppSettings.transmitTimeLimit)
     private var latchExpiryTask: Task<Void, Never>?
     let hardwareButtons = HardwareButtonPushToTalk()
+    /// Connected independently of the server connection, so that the
+    /// status in the settings is current.
+    let bluetoothMic = BluetoothMicPushToTalk()
     let systemPushToTalk = SystemPushToTalk()
 
     /// Hold down (`true`) or release the push-to-talk button.
@@ -992,6 +1001,7 @@ final class AppModel {
         case .headset: "headset button"
         case .shortcut: "shortcut"
         case .system: "system button"
+        case .bluetoothMic: "Bluetooth hand microphone"
         }
     }
 

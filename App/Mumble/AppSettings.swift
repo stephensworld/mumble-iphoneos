@@ -20,6 +20,7 @@ enum AppSettings {
         static let notificationSounds = "notificationSounds"
         static let defaultCertificate = "defaultCertificate"
         static let headsetButtonPushToTalk = "headsetButtonPushToTalk"
+        static let bluetoothMicPushToTalk = "bluetoothMicPushToTalk"
         static let transmitTimeLimitSeconds = "transmitTimeLimitSeconds"
     }
 
@@ -36,6 +37,7 @@ enum AppSettings {
         static let notificationSounds = false
         static let defaultCertificate = ""
         static let headsetButtonPushToTalk = false
+        static let bluetoothMicPushToTalk = false
         static let transmitTimeLimitSeconds = 120
     }
 
@@ -89,6 +91,11 @@ enum AppSettings {
     /// The headset or remote button toggles transmitting.
     static var headsetButtonPushToTalk: Bool {
         value(Key.headsetButtonPushToTalk, Default.headsetButtonPushToTalk)
+    }
+
+    /// The PTT button of a Bluetooth LE hand microphone transmits while held.
+    static var bluetoothMicPushToTalk: Bool {
+        value(Key.bluetoothMicPushToTalk, Default.bluetoothMicPushToTalk)
     }
 
     /// Maximum duration for toggling push-to-talk sources; `nil` without a limit.

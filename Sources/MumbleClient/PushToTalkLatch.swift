@@ -4,7 +4,8 @@
 /// Push-to-talk from several sources. Transmitting continues as long as at
 /// least one source is active.
 ///
-/// - Held sources (`screen`, `system`) report press and release.
+/// - Held sources (`screen`, `system`, `bluetoothMic`) report press and
+///   release.
 /// - Latching sources (`headset`, `shortcut`) toggle, because a headset
 ///   button or a shortcut cannot be held. `timeLimit` applies to them:
 ///   after it, the transmission ends by itself, so that a forgotten
@@ -20,10 +21,12 @@ public struct PushToTalkLatch: Sendable, Equatable {
         case shortcut
         /// System button of the Push to Talk framework.
         case system
+        /// PTT button of a Bluetooth LE hand microphone (hold).
+        case bluetoothMic
 
         public var isLatching: Bool {
             switch self {
-            case .screen, .system: false
+            case .screen, .system, .bluetoothMic: false
             case .headset, .shortcut: true
             }
         }

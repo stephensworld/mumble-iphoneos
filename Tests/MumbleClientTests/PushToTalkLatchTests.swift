@@ -95,4 +95,27 @@ struct PushToTalkLatchTests {
         #expect(!latch.isActive)
         #expect(latch.deadline == nil)
     }
+
+    @Test func bluetoothMicIsHeld() {
+        var latch = PushToTalkLatch(timeLimit: .seconds(30))
+        #expect(!PushToTalkLatch.Source.bluetoothMic.isLatching)
+        #expect(latch.press(.bluetoothMic, at: t0) == true)
+        #expect(latch.deadline == nil)
+        // Held: the time limit does not end it.
+        #expect(latch.expire(at: t0 + .seconds(600)) == false)
+        #expect(latch.isActive)
+        #expect(latch.release(.bluetoothMic) == true)
+        #expect(!latch.isActive)
+    }
+
+    @Test func bluetoothMicSurvivesToggleOffAndScreenRelease() {
+        var latch = PushToTalkLatch()
+        latch.press(.bluetoothMic, at: t0)
+        latch.press(.screen, at: t0)
+        #expect(latch.release(.screen) == false)
+        #expect(latch.toggle(.headset, at: t0) == false)
+        #expect(latch.toggle(.headset, at: t0) == false)
+        #expect(latch.activeSources == [.bluetoothMic])
+        #expect(latch.release(.bluetoothMic) == true)
+    }
 }

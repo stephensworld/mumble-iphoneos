@@ -21,6 +21,7 @@ struct SettingsView: View {
     @AppStorage(AppSettings.Key.playbackVolume) private var playbackVolume = AppSettings.Default.playbackVolume
     @AppStorage(AppSettings.Key.notificationSounds) private var notificationSounds = AppSettings.Default.notificationSounds
     @AppStorage(AppSettings.Key.headsetButtonPushToTalk) private var headsetButton = AppSettings.Default.headsetButtonPushToTalk
+    @AppStorage(AppSettings.Key.bluetoothMicPushToTalk) private var bluetoothMic = AppSettings.Default.bluetoothMicPushToTalk
     @AppStorage(AppSettings.Key.transmitTimeLimitSeconds) private var transmitTimeLimit = AppSettings.Default.transmitTimeLimitSeconds
 
     var body: some View {
@@ -83,6 +84,10 @@ struct SettingsView: View {
 
                 Section {
                     Toggle("Headset Button Toggles Transmitting", isOn: $headsetButton)
+                    Toggle("Bluetooth Hand Microphone (PTT)", isOn: $bluetoothMic)
+                    if bluetoothMic {
+                        LabeledContent("Hand Microphone", value: model.bluetoothMic.statusText)
+                    }
                     Picker("Maximum Duration", selection: $transmitTimeLimit) {
                         ForEach(AppSettings.transmitTimeLimits, id: \.self) { seconds in
                             Text(Self.describeLimit(seconds)).tag(seconds)
@@ -98,7 +103,7 @@ struct SettingsView: View {
                 } header: {
                     Text("Push to Talk Outside the App")
                 } footer: {
-                    Text("In Push to Talk mode, the button on a Bluetooth headset or headphone remote turns transmitting on and off again, even when the screen is locked. So does the shortcut “Talk On/Off” (Siri, Shortcuts app, Action button). After the maximum duration, transmitting stops by itself.")
+                    Text("In Push to Talk mode, the button on a Bluetooth headset or headphone remote turns transmitting on and off again, even when the screen is locked. So does the shortcut “Talk On/Off” (Siri, Shortcuts app, Action button). After the maximum duration, transmitting stops by itself. A Bluetooth LE hand microphone (GAIA) transmits while its PTT button is held.")
                 }
 
                 Section {
@@ -136,6 +141,7 @@ struct SettingsView: View {
             .onChange(of: vadHoldMilliseconds) { model.settingsChanged() }
             .onChange(of: playbackVolume) { model.settingsChanged() }
             .onChange(of: headsetButton) { model.settingsChanged() }
+            .onChange(of: bluetoothMic) { model.settingsChanged() }
             .onChange(of: transmitTimeLimit) { model.settingsChanged() }
         }
     }

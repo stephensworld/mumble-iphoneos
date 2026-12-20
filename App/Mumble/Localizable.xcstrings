@@ -245,6 +245,16 @@
         }
       }
     },
+    "Bluetooth Hand Microphone (PTT)" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bluetooth-Handmikrofon (PTT)"
+          }
+        }
+      }
+    },
     "Bluetooth Microphone" : {
       "localizations" : {
         "de" : {
@@ -255,12 +265,22 @@
         }
       }
     },
-    "Buttons that send write to characteristic 1101 of the GAIA service. The connection is not used for transmitting yet." : {
+    "Bluetooth is off" : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sendende Tasten schreiben auf die Charakteristik 1101 des GAIA-Dienstes. Die Verbindung wird noch nicht zum Senden verwendet."
+            "value" : "Bluetooth ist aus"
+          }
+        }
+      }
+    },
+    "Buttons that send write to characteristic 1101 of the GAIA service. Push to talk via the hand microphone is paused while this screen is open." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sendende Tasten schreiben auf die Charakteristik 1101 des GAIA-Dienstes. Die Sprechtaste über das Handmikrofon ist pausiert, solange diese Ansicht offen ist."
           }
         }
       }
@@ -403,6 +423,36 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Verbunden"
+          }
+        }
+      }
+    },
+    "Connected: %@" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verbunden: %@"
+          }
+        }
+      }
+    },
+    "Connected: %@, battery %lld %%" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verbunden: %@, Akku %lld %%"
+          }
+        }
+      }
+    },
+    "Connecting to %@…" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verbinde mit %@…"
           }
         }
       }
@@ -901,6 +951,16 @@
         }
       }
     },
+    "Hand Microphone" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Handmikrofon"
+          }
+        }
+      }
+    },
     "Has description" : {
       "localizations" : {
         "de" : {
@@ -992,12 +1052,12 @@
         }
       }
     },
-    "In Push to Talk mode, the button on a Bluetooth headset or headphone remote turns transmitting on and off again, even when the screen is locked. So does the shortcut “Talk On/Off” (Siri, Shortcuts app, Action button). After the maximum duration, transmitting stops by itself." : {
+    "In Push to Talk mode, the button on a Bluetooth headset or headphone remote turns transmitting on and off again, even when the screen is locked. So does the shortcut “Talk On/Off” (Siri, Shortcuts app, Action button). After the maximum duration, transmitting stops by itself. A Bluetooth LE hand microphone (GAIA) transmits while its PTT button is held." : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Im Modus Sprechtaste: Die Taste am Bluetooth-Headset oder an der Kopfhörer-Fernbedienung schaltet Senden ein und wieder aus, auch bei gesperrtem Bildschirm. Ebenso der Kurzbefehl „Sprechen ein/aus“ (Siri, Kurzbefehle-App, Aktionstaste). Nach der Höchstdauer endet Senden von selbst."
+            "value" : "Im Modus Sprechtaste: Die Taste am Bluetooth-Headset oder an der Kopfhörer-Fernbedienung schaltet Senden ein und wieder aus, auch bei gesperrtem Bildschirm. Ebenso der Kurzbefehl „Sprechen ein/aus“ (Siri, Kurzbefehle-App, Aktionstaste). Nach der Höchstdauer endet Senden von selbst. Ein Bluetooth-LE-Handmikrofon (GAIA) sendet, solange seine PTT-Taste gedrückt ist."
           }
         }
       }
@@ -1319,6 +1379,16 @@
         }
       }
     },
+    "No Bluetooth permission" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keine Bluetooth-Berechtigung"
+          }
+        }
+      }
+    },
     "No Certificate" : {
       "localizations" : {
         "de" : {
@@ -1450,6 +1520,16 @@
         }
       }
     },
+    "Not found" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nicht gefunden"
+          }
+        }
+      }
+    },
     "Not reachable" : {
       "localizations" : {
         "de" : {
@@ -1486,6 +1566,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "OK"
+          }
+        }
+      }
+    },
+    "Off" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aus"
           }
         }
       }
@@ -1607,6 +1697,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Pfad"
+          }
+        }
+      }
+    },
+    "Paused while the test screen is open" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pausiert, solange der Test offen ist"
           }
         }
       }
@@ -1769,6 +1869,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Suchen"
+          }
+        }
+      }
+    },
+    "Searching…" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Suche…"
           }
         }
       }

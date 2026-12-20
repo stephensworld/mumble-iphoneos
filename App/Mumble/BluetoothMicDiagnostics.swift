@@ -3,14 +3,16 @@
 
 @preconcurrency import CoreBluetooth
 import Foundation
+import MumbleKit
 import Observation
 import os
 
 /// Diagnostics for Bluetooth LE hand microphones (GAIA): finds the microphone, subscribes to every
 /// notifying characteristic and logs everything that arrives, so that the
 /// way the PTT button is reported can be found out. Speaks the Qualcomm/CSR
-/// GAIA protocol over GATT: [vendor u16 BE][command u16 BE][payload].
-/// Not connected to transmitting yet.
+/// GAIA protocol over GATT (`GAIAPacket`). Button changes are decoded with
+/// the same mapping as push to talk (`HandMicrophoneButton`) and logged;
+/// push to talk itself is paused while this screen is open.
 @MainActor
 @Observable
 final class BluetoothMicDiagnostics: NSObject {
@@ -34,13 +36,12 @@ final class BluetoothMicDiagnostics: NSObject {
         let decoded: String?
     }
 
-    nonisolated static let gaiaService = CBUUID(string: "00001100-D102-11E1-9B23-00025B00A5A5")
-    nonisolated static let gaiaCommand = CBUUID(string: "00001101-D102-11E1-9B23-00025B00A5A5")
-    nonisolated static let gaiaResponse = CBUUID(string: "00001102-D102-11E1-9B23-00025B00A5A5")
-    nonisolated static let gaiaData = CBUUID(string: "00001103-D102-11E1-9B23-00025B00A5A5")
-    static let batteryService = CBUUID(string: "180F")
-    private static let gaiaSuffix = "-D102-11E1-9B23-00025B00A5A5"
-    private static let nameHints = ["cbtalk"]
+    nonisolated static let gaiaService = BluetoothMicGATT.gaiaService
+    nonisolated static let gaiaCommand = BluetoothMicGATT.gaiaCommand
+    nonisolated static let gaiaResponse = BluetoothMicGATT.gaiaResponse
+    nonisolated static let gaiaData = BluetoothMicGATT.gaiaData
+    static let batteryService = BluetoothMicGATT.batteryService
+    private static let gaiaSuffix = BluetoothMicGATT.gaiaSuffix
 
     private(set) var bluetoothState = "–"
     private(set) var isScanning = false
@@ -59,6 +60,7 @@ final class BluetoothMicDiagnostics: NSObject {
     @ObservationIgnored private var gaiaCharacteristics: [CBUUID: CBCharacteristic] = [:]
     @ObservationIgnored private var lastValues: [ObjectIdentifier: Data] = [:]
     @ObservationIgnored private var pollTask: Task<Void, Never>?
+    @ObservationIgnored private var button = HandMicrophoneButton()
     @ObservationIgnored private let logger = Logger(subsystem: "de.dl4ste.mumble", category: "BluetoothMic")
     private let maximumLines = 2_000
 
@@ -133,7 +135,9 @@ final class BluetoothMicDiagnostics: NSObject {
     }
 
     /// REGISTER_NOTIFICATION for user action, key, AV command, device state
-    /// and PIO (all PIOs).
+    /// and PIO (all PIOs). The known microphones accept only user action
+    /// and PIO (`GAIAPacket.buttonRegistrations`); the others are kept here
+    /// to try other microphones.
     func registerEvents() {
         let packets: [[UInt8]] = [
             [0x00, 0x0A, 0x40, 0x01, 0x0B],
@@ -162,7 +166,7 @@ final class BluetoothMicDiagnostics: NSObject {
 
     /// Writes hex text ("00 0A 03 00", "000a0300", "0x00,0x0A") to 1101.
     func writeHex(_ text: String) {
-        guard let bytes = Self.parseHex(text) else {
+        guard let bytes = GAIAPacket.parseHex(text) else {
             log("Invalid hex input: \(text)")
             return
         }
@@ -184,12 +188,12 @@ final class BluetoothMicDiagnostics: NSObject {
     private func startPolling() {
         guard pollTask == nil else { return }
         isPolling = true
-        log("Continuous read on (200 ms, only changes are logged)")
+        log("Continuous read on (60 ms, only changes are logged)")
         pollTask = Task { [weak self] in
             while !Task.isCancelled {
                 guard let self else { return }
                 for uuid in [Self.gaiaResponse, Self.gaiaData] { self.read(uuid, quiet: true) }
-                try? await Task.sleep(for: .milliseconds(200))
+                try? await Task.sleep(for: .milliseconds(60))
             }
         }
     }
@@ -199,6 +203,7 @@ final class BluetoothMicDiagnostics: NSObject {
         pollTask?.cancel()
         pollTask = nil
         isPolling = false
+        button.reset()
         log("Continuous read off")
     }
 
@@ -260,7 +265,8 @@ final class BluetoothMicDiagnostics: NSObject {
 
     private static func isCandidate(_ device: FoundPeripheral) -> Bool {
         let lower = device.name.lowercased()
-        return device.alreadyConnected || device.advertisesGAIA || nameHints.contains { lower.contains($0) }
+        return device.alreadyConnected || device.advertisesGAIA || lower.contains("dual")
+            || BluetoothMicGATT.isCandidate(name: device.name, advertisesGAIA: false)
     }
 
     private func log(_ text: String) {
@@ -287,14 +293,12 @@ final class BluetoothMicDiagnostics: NSObject {
         packetCount += 1
         lastPacket = Packet(time: Self.timestamp(), characteristic: id, hex: data.isEmpty ? "(empty)" : Self.hex(data),
                             decoded: decoded)
-        acknowledgeIfEvent(data)
-    }
-
-    /// Acknowledges an EVENT_NOTIFICATION (0x4003) with status success.
-    private func acknowledgeIfEvent(_ data: Data) {
-        let bytes = [UInt8](data)
-        guard bytes.count >= 4, bytes[2] == 0x40, bytes[3] == 0x03 else { return }
-        write([bytes[0], bytes[1], 0xC0, 0x03, 0x00])
+        guard characteristic.uuid == Self.gaiaResponse, let packet = GAIAPacket(data) else { return }
+        // Acknowledges an EVENT_NOTIFICATION with status success.
+        if let ack = packet.eventAcknowledgement { write(ack.bytes) }
+        if let change = button.handle(packet) {
+            log("PTT \(change.pressed ? "PRESSED" : "RELEASED") (\(change.signal.rawValue))")
+        }
     }
 
     // MARK: - Formatting
@@ -307,24 +311,7 @@ final class BluetoothMicDiagnostics: NSObject {
 
     private static func timestamp() -> String { timeFormatter.string(from: .now) }
 
-    static func hex(_ data: Data) -> String {
-        data.map { String(format: "%02X", $0) }.joined(separator: " ")
-    }
-
-    static func parseHex(_ text: String) -> [UInt8]? {
-        let cleaned = text.replacingOccurrences(of: "0x", with: "", options: .caseInsensitive)
-            .filter { $0.isHexDigit }
-        guard !cleaned.isEmpty, cleaned.count.isMultiple(of: 2) else { return nil }
-        var bytes: [UInt8] = []
-        var index = cleaned.startIndex
-        while index < cleaned.endIndex {
-            let next = cleaned.index(index, offsetBy: 2)
-            guard let byte = UInt8(cleaned[index..<next], radix: 16) else { return nil }
-            bytes.append(byte)
-            index = next
-        }
-        return bytes
-    }
+    static func hex(_ data: Data) -> String { GAIAPacket.hex(data) }
 
     private static func printable(_ data: Data) -> String? {
         guard data.count >= 2, data.allSatisfy({ (0x20...0x7E).contains($0) }) else { return nil }
@@ -360,59 +347,8 @@ final class BluetoothMicDiagnostics: NSObject {
         return "0x" + String(format: "%02X", properties.rawValue) + " [" + list.joined(separator: ", ") + "]"
     }
 
-    private static let commandNames: [UInt16: String] = [
-        0x0300: "GET_API_VERSION", 0x0301: "GET_CURRENT_RSSI", 0x0302: "GET_CURRENT_BATTERY_LEVEL",
-        0x0303: "GET_MODULE_ID", 0x0304: "GET_APPLICATION_VERSION",
-        0x4001: "REGISTER_NOTIFICATION", 0x4002: "CANCEL_NOTIFICATION", 0x4003: "EVENT_NOTIFICATION",
-        0x4081: "GET_NOTIFICATION",
-    ]
-
-    private static let eventNames: [UInt8: String] = [
-        0x01: "RSSI_LOW", 0x02: "RSSI_HIGH", 0x03: "BATTERY_LOW", 0x04: "BATTERY_HIGH",
-        0x05: "DEVICE_STATE", 0x06: "PIO", 0x07: "DEBUG_MESSAGE", 0x08: "BATTERY_CHARGED",
-        0x09: "CHARGER_CONNECTION", 0x0A: "CAPSENSE", 0x0B: "USER_ACTION", 0x0C: "SPEECH_RECOGNITION",
-        0x0D: "AV_COMMAND", 0x0E: "REMOTE_BATTERY", 0x0F: "KEY", 0x10: "DFU_STATE",
-        0x11: "UART_RECEIVED", 0x12: "VMU_PACKET",
-    ]
-
-    private static let statusNames: [UInt8: String] = [
-        0x00: "SUCCESS", 0x01: "NOT_SUPPORTED", 0x02: "NOT_AUTHENTICATED", 0x03: "INSUFFICIENT_RESOURCES",
-        0x04: "AUTHENTICATING", 0x05: "INVALID_PARAMETER", 0x06: "INCORRECT_STATE", 0x07: "IN_PROGRESS",
-    ]
-
     /// One line describing a GAIA packet, or nil for fewer than 4 bytes.
-    static func decodeGAIA(_ data: Data) -> String? {
-        let bytes = [UInt8](data)
-        guard bytes.count >= 4 else { return nil }
-        let vendor = UInt16(bytes[0]) << 8 | UInt16(bytes[1])
-        let rawCommand = UInt16(bytes[2]) << 8 | UInt16(bytes[3])
-        let payload = Array(bytes.dropFirst(4))
-        let isAck = rawCommand & 0x8000 != 0
-        let command = rawCommand & 0x7FFF
-        let vendorText = vendor == 0x000A ? "Qualcomm" : String(format: "vendor 0x%04X", vendor)
-        let commandText = commandNames[command] ?? String(format: "0x%04X", command)
-        var text = "GAIA \(vendorText) "
-        let payloadHex = Self.hex(Data(payload))
-        if isAck {
-            text += "ACK \(commandText)"
-            if let status = payload.first {
-                text += " status " + (statusNames[status] ?? String(format: "0x%02X", status))
-                if payload.count > 1 { text += " data " + Self.hex(Data(payload.dropFirst())) }
-            }
-        } else if command == 0x4003, let event = payload.first {
-            text += "EVENT " + (eventNames[event] ?? String(format: "0x%02X", event))
-            if payload.count > 1 { text += " data " + Self.hex(Data(payload.dropFirst())) }
-        } else {
-            text += commandText
-            if command == 0x4001, let event = payload.first {
-                text += " " + (eventNames[event] ?? String(format: "0x%02X", event))
-                if payload.count > 1 { text += " " + Self.hex(Data(payload.dropFirst())) }
-            } else if !payload.isEmpty {
-                text += " " + payloadHex
-            }
-        }
-        return text
-    }
+    static func decodeGAIA(_ data: Data) -> String? { GAIAPacket(data)?.summary }
 
     private static func describe(_ state: CBManagerState) -> String {
         switch state {
