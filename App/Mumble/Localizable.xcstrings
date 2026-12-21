@@ -12,6 +12,16 @@
         }
       }
     },
+    "%@ could not be moved: %@" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ konnte nicht verschoben werden: %2$@"
+          }
+        }
+      }
+    },
     "%@ in %@" : {
       "comment" : "Chat message header: time · sender, then the channel.",
       "localizations" : {
@@ -29,6 +39,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%1$@ in %2$@ (mit Unterkanälen)"
+          }
+        }
+      }
+    },
+    "%@ is full, %@ could not be moved" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ ist voll, %2$@ konnte nicht verschoben werden"
           }
         }
       }
@@ -301,6 +321,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Abbrechen"
+          }
+        }
+      }
+    },
+    "Cannot Move" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verschieben nicht möglich"
           }
         }
       }
@@ -1366,6 +1396,36 @@
         }
       }
     },
+    "Move %@ to" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ verschieben nach"
+          }
+        }
+      }
+    },
+    "Move to My Channel" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In meinen Kanal holen"
+          }
+        }
+      }
+    },
+    "Move to…" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verschieben nach …"
+          }
+        }
+      }
+    },
     "Mumble %@ · %lld/%lld users · %lld kbit/s" : {
       "comment" : "Server list row: server version, users/maximum users, bandwidth per user.",
       "localizations" : {
@@ -1405,6 +1465,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Stumm"
+          }
+        }
+      }
+    },
+    "My Channel" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mein Kanal"
           }
         }
       }
@@ -1575,6 +1645,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Noch kein Paket empfangen"
+          }
+        }
+      }
+    },
+    "No permission to move %@" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keine Berechtigung, %@ zu verschieben"
           }
         }
       }
@@ -2396,6 +2476,16 @@
         }
       }
     },
+    "The user has left the server." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Benutzer hat den Server verlassen."
+          }
+        }
+      }
+    },
     "The volume is kept separately for Bluetooth, speaker, receiver and headphones (wired, USB and others); the slider sets the one of the current output, which applies whenever audio goes there. It follows a decibel scale over 52 dB: on the speaker 100 % is +30 dB (50 % is +4 dB), on the receiver +18 dB, on headphones +6 dB, on Bluetooth 0 dB. A limiter keeps the boost and several speakers at once from overdriving; in the upper half on the speaker it compresses. Without echo cancellation the speaker plays like media (louder, the volume buttons set the media volume) as long as no Bluetooth device is connected. Echo cancellation and recording method take effect on the next connection, the speaker setting immediately. Without low latency, a tap with a buffer of about 100 ms is used." : {
       "localizations" : {
         "de" : {
@@ -2807,6 +2897,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "gebannt: %@"
+          }
+        }
+      }
+    },
+    "current channel" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "aktueller Kanal"
           }
         }
       }

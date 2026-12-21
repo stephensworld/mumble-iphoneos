@@ -11,6 +11,8 @@ struct ServerView: View {
     @State private var showChat = false
     @State private var chatTarget: TextMessageTarget?
     @State private var infoChannel: ChannelSelection?
+    @State private var moveCandidate: UserSelection?
+    @State private var dropTarget: UInt32?
 
     var body: some View {
         List {
@@ -26,6 +28,15 @@ struct ServerView: View {
                                        isOwnChannel: channel.id == model.server.ownUser?.channelID)
                                 .contentShape(Rectangle())
                                 .onTapGesture { model.join(channel) }
+                                .dropDestination(for: String.self) { items, _ in
+                                    dropTarget = nil
+                                    let sessions = items.compactMap(UserDrag.session(from:))
+                                    for session in sessions { model.move(session, to: channel.id) }
+                                    return !sessions.isEmpty
+                                } isTargeted: { targeted in
+                                    if targeted { dropTarget = channel.id } else if dropTarget == channel.id { dropTarget = nil }
+                                }
+                                .listRowBackground(dropTarget == channel.id ? Color.accentColor.opacity(0.2) : nil)
                                 .contextMenu {
                                     Button { model.join(channel) } label: {
                                         Label("Enter", systemImage: "arrow.right.circle")
@@ -45,7 +56,23 @@ struct ServerView: View {
                                 }
                         case .user(let user, let depth):
                             let isSelf = user.session == model.server.ownSession
+                            let inOwnChannel = user.channelID == model.server.ownUser?.channelID
+                            let mayMove = model.mayMoveOthers(user.session)
                             UserRow(user: user, depth: depth, isSelf: isSelf)
+                                .contentShape(Rectangle())
+                                .draggable(UserDrag.payload(for: user.session)) {
+                                    Label(user.name, systemImage: "person.circle")
+                                        .padding(8)
+                                        .background(.regularMaterial, in: Capsule())
+                                }
+                                .accessibilityActions {
+                                    if !isSelf && mayMove {
+                                        Button("Move to…") { moveCandidate = UserSelection(id: user.session) }
+                                        if !inOwnChannel {
+                                            Button("Move to My Channel") { model.moveToOwnChannel(user.session) }
+                                        }
+                                    }
+                                }
                                 .contextMenu {
                                     if isSelf {
                                         if !user.isRegistered {
@@ -57,6 +84,14 @@ struct ServerView: View {
                                         Button { openChat(.users([user.session])) } label: {
                                             Label("Private Message", systemImage: "envelope")
                                         }
+                                        Button { moveCandidate = UserSelection(id: user.session) } label: {
+                                            Label("Move to…", systemImage: "arrow.up.and.down.and.arrow.left.and.right")
+                                        }
+                                        .disabled(!mayMove)
+                                        Button { model.moveToOwnChannel(user.session) } label: {
+                                            Label("Move to My Channel", systemImage: "person.crop.circle.badge.plus")
+                                        }
+                                        .disabled(!mayMove || inOwnChannel)
                                     }
                                 }
                         }
@@ -103,6 +138,17 @@ struct ServerView: View {
         .navigationDestination(isPresented: $showChat) { ChatView(target: chatTarget) }
         .sheet(isPresented: $showSettings) { SettingsView() }
         .sheet(item: $infoChannel) { selection in ChannelInfoView(channelID: selection.id) }
+        .sheet(item: $moveCandidate) { selection in MoveUserView(session: selection.id) }
+        .alert("Cannot Move",
+               isPresented: Binding(get: { model.moveError != nil }, set: { if !$0 { model.moveError = nil } })) {
+            Button("OK", role: .cancel) { model.moveError = nil }
+        } message: {
+            Text(model.moveError ?? "")
+        }
+        .task(id: userChannelIDs) {
+            // Permissions for moving others are checked in their current channel.
+            for id in userChannelIDs { model.requestPermissions(in: id) }
+        }
     }
 
     private func openChat(_ target: TextMessageTarget?) {
@@ -113,6 +159,16 @@ struct ServerView: View {
     /// Channel for the info sheet.
     struct ChannelSelection: Identifiable {
         let id: UInt32
+    }
+
+    /// User for the move sheet.
+    struct UserSelection: Identifiable {
+        let id: UInt32
+    }
+
+    /// Channels with other users in them.
+    private var userChannelIDs: [UInt32] {
+        Set(model.server.users.values.filter { $0.session != model.server.ownSession }.map(\.channelID)).sorted()
     }
 
     // MARK: Tree as a flat list

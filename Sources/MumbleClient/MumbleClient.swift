@@ -245,10 +245,22 @@ public actor MumbleClient {
     /// Moves the own user into a channel.
     public func joinChannel(_ channelID: UInt32) async throws {
         guard let own = await session.state.ownSession else { throw ClientError.notSynchronized }
-        var move = MumbleProto_UserState()
-        move.session = own
-        move.channelID = channelID
-        try await control.send(.userState(move))
+        try await control.send(.userState(UserMove.message(session: own, to: channelID)))
+    }
+
+    /// Moves another user into a channel (needs the Move permission; the
+    /// server answers with `PermissionDenied` otherwise).
+    public func moveUser(_ userSession: UInt32, to channelID: UInt32) async throws {
+        guard await session.state.isSynchronized else { throw ClientError.notSynchronized }
+        try await control.send(.userState(UserMove.message(session: userSession, to: channelID)))
+    }
+
+    /// Asks the server for the own permissions in a channel; the answer
+    /// arrives as `PermissionQuery` and ends up in `Channel.permissions`.
+    public func queryPermissions(_ channelID: UInt32) async throws {
+        var query = MumbleProto_PermissionQuery()
+        query.channelID = channelID
+        try await control.send(.permissionQuery(query))
     }
 
     /// Sends a text message (plain text, escaped as HTML) and returns it as

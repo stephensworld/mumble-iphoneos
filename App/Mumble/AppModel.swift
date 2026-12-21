@@ -51,6 +51,10 @@ final class AppModel {
     var incomingLink: MumbleURL?
     /// Error while reading an opened link, for display.
     var linkError: String?
+    /// Failed move of another user, for an alert.
+    var moveError: String?
+    /// Last move of another user that the server has not confirmed yet.
+    private var pendingMove: (session: UInt32, name: String, channel: UInt32, date: Date)?
     let log = AppLog()
 
     // MARK: Chat
@@ -809,6 +813,49 @@ final class AppModel {
         }
     }
 
+    /// Moves a user into a channel; for the own user this is `join`.
+    func move(_ session: UInt32, to channelID: UInt32) {
+        guard let client, let channel = server.channels[channelID], let user = server.users[session] else { return }
+        if session == server.ownSession {
+            join(channel)
+            return
+        }
+        guard user.channelID != channelID else { return }
+        log.add("Moving \(user.name) to channel \(channel.name) (\(channel.id))")
+        pendingMove = (session, user.name, channelID, Date())
+        Task {
+            do {
+                try await client.moveUser(session, to: channelID)
+            } catch {
+                self.log.add("Move failed: \(error)")
+                self.moveError = String(localized: "\(user.name) could not be moved: \(String(describing: error))")
+            }
+        }
+    }
+
+    /// Brings a user into the own channel.
+    func moveToOwnChannel(_ session: UInt32) {
+        guard let own = server.ownUser?.channelID else { return }
+        move(session, to: own)
+    }
+
+    /// Whether moving is possible as far as known (unknown permissions count as allowed).
+    func canMove(_ session: UInt32, to channelID: UInt32) -> Bool {
+        server.canMove(session, to: channelID) ?? true
+    }
+
+    /// Whether the own user may move `session` at all (`false` only if known).
+    func mayMoveOthers(_ session: UInt32) -> Bool {
+        guard let user = server.users[session], session != server.ownSession else { return true }
+        return server.channels[user.channelID]?.knownPermissions?.allowsMove ?? true
+    }
+
+    /// Asks for the own permissions in a channel if they are not known yet.
+    func requestPermissions(in channelID: UInt32) {
+        guard let client, let channel = server.channels[channelID], channel.permissions == nil else { return }
+        Task { try? await client.queryPermissions(channelID) }
+    }
+
     private func append(_ message: ChatMessage) {
         messages.append(message)
         if messages.count > maximumMessages { messages.removeFirst(messages.count - maximumMessages) }
@@ -969,6 +1016,7 @@ final class AppModel {
         case .rejected(let type, let reason):
             log.add("Rejected: \(reason ?? "") \(type.map { "\($0)" } ?? "")")
         case .userMoved(let session, let from, let to, _):
+            if pendingMove?.session == session { pendingMove = nil }
             if session == server.ownSession {
                 log.add("Own channel now \(server.channels[to]?.name ?? "\(to)")")
                 hardwareButtons.update(enabled: AppSettings.headsetButtonPushToTalk,
@@ -983,6 +1031,14 @@ final class AppModel {
         case .permissionDenied(let denied):
             let reason = denied.hasReason ? denied.reason : "\(denied.type)"
             log.add("Not allowed: \(reason)")
+            if let pending = pendingMove, Date().timeIntervalSince(pending.date) < 10,
+               UserMove.isMoveDenial(denied) {
+                pendingMove = nil
+                moveError = denied.type == .channelFull
+                    ? String(localized: "\(server.channels[pending.channel]?.name ?? "") is full, \(pending.name) could not be moved")
+                    : String(localized: "No permission to move \(pending.name)")
+                return
+            }
             append(notice(String(localized: "Not allowed: \(reason)")))
         case .textMessage(let received):
             let message = ChatMessage(received: received, state: server)
