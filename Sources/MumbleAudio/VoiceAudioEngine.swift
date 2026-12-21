@@ -896,8 +896,13 @@ public actor VoiceAudioEngine {
             input.voiceProcessingOtherAudioDuckingConfiguration =
                 AVAudioVoiceProcessingOtherAudioDuckingConfiguration(enableAdvancedDucking: false, duckingLevel: .min)
         }
-        let format = input.outputFormat(forBus: 0)
-        guard format.sampleRate > 0, format.channelCount > 0 else {
+        // The output format of the input node keeps the format of the last
+        // connection; after a change of the hardware (route, voice
+        // processing) it no longer matches and connecting with it raises an
+        // Objective-C exception. The sample rate must come from the
+        // hardware side.
+        guard let format = Self.captureFormat(node: input.outputFormat(forBus: 0),
+                                              hardware: input.inputFormat(forBus: 0)) else {
             throw CaptureError.noInput
         }
         eventContinuation.yield(.captureFormat(sampleRate: format.sampleRate, channels: Int(format.channelCount)))
@@ -913,6 +918,18 @@ public actor VoiceAudioEngine {
         }
         pipeline.start()
         capture = pipeline
+    }
+
+    /// Format for tapping the input node: sample rate of the hardware
+    /// input, channel layout of the node's output side (with voice
+    /// processing mono). `nil` while no microphone is available.
+    static func captureFormat(node: AVAudioFormat, hardware: AVAudioFormat) -> AVAudioFormat? {
+        guard hardware.sampleRate > 0, hardware.channelCount > 0 else { return nil }
+        let channels = node.channelCount > 0 ? node.channelCount : hardware.channelCount
+        if node.sampleRate == hardware.sampleRate, node.channelCount == channels { return node }
+        return AVAudioFormat(commonFormat: node.commonFormat == .otherFormat ? .pcmFormatFloat32 : node.commonFormat,
+                             sampleRate: hardware.sampleRate, channels: channels,
+                             interleaved: node.isInterleaved)
     }
 
     private func stopCaptureInternal(notify: Bool) {
