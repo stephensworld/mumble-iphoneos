@@ -81,6 +81,9 @@ public actor VoiceAudioEngine {
         case restarted(reason: String)
         /// Recording format of the hardware.
         case captureFormat(sampleRate: Double, channels: Int)
+        /// The microphone input changed to another kind (with the port
+        /// description); its own equalizer applies now.
+        case inputRoute(TransmitInputRoute, input: String)
         case error(String)
         /// Diagnostic line for the log (session activation, engine start,
         /// stop and restart with the reason).
@@ -101,6 +104,8 @@ public actor VoiceAudioEngine {
     public private(set) var options: Options
     /// Kind of output the playback goes to; `nil` before the start.
     public private(set) var playbackRoute: PlaybackRoute?
+    /// Kind of the current microphone input (while recording).
+    public private(set) var inputRoute: TransmitInputRoute?
     /// The engine renders right now (asks `AVAudioEngine` itself).
     public var isRunning: Bool { engine.isRunning }
     /// Recording is part of the engine (independent of transmitting).
@@ -277,6 +282,7 @@ public actor VoiceAudioEngine {
         tearDownGraph()
         engine.stop()
         playbackRoute = nil
+        inputRoute = nil
         isCapturing = false
         interrupted = false
         speakerOverridden = false
@@ -318,6 +324,30 @@ public actor VoiceAudioEngine {
         // connect it with the format of a session that is not configured
         // yet. `startEngine` applies the volume.
         if engine.isRunning { applyPlaybackGain(levels.gain(for: route)) }
+    }
+
+    /// Kind of the current microphone input, from the route of the audio
+    /// session (built-in microphone without a route).
+    public nonisolated static func currentInputRoute() -> (route: TransmitInputRoute, input: String) {
+#if os(iOS)
+        let inputs = AVAudioSession.sharedInstance().currentRoute.inputs
+        let description = inputs.map { "\($0.portName) (\($0.portType.rawValue))" }.joined(separator: ", ")
+        return (TransmitInputRoute(inputPortTypes: inputs.map(\.portType.rawValue)), description)
+#else
+        return (.builtIn, "")
+#endif
+    }
+
+    /// Determines the kind of microphone input and reports a change once.
+    /// Without inputs (during a change) the previous kind stays.
+    private func applyInputRoute() {
+        guard isCapturing else { return }
+        let current = Self.currentInputRoute()
+        guard !current.input.isEmpty || inputRoute == nil else { return }
+        if current.route != inputRoute {
+            inputRoute = current.route
+            eventContinuation.yield(.inputRoute(current.route, input: current.input))
+        }
     }
 
     /// Boost as pre-gain of the limiter, so that it catches the boosted
@@ -721,6 +751,7 @@ public actor VoiceAudioEngine {
             // Players stop with the engine and do not resume by themselves.
             for player in players.values { player.node.play() }
             applyPlaybackRoute()
+            applyInputRoute()
             log("engine started (\(reason)): \(engineDescription)")
 #if os(iOS)
             // Voice processing and a new engine can move the route.
@@ -1119,6 +1150,7 @@ public actor VoiceAudioEngine {
         eventContinuation.yield(.routeChanged(reason: reason, output: output))
         applySpeakerRouting(trigger: "route change: \(reason)", newDeviceAvailable: newDeviceAvailable)
         applyPlaybackRoute()
+        applyInputRoute()
         applySessionMode(trigger: "route change: \(reason)")
     }
 #endif

@@ -102,6 +102,9 @@ targets:
         # the app's own connection; source code public (BSD). Reasoning and
         # note on France in TESTFLIGHT.md.
         ITSAppUsesNonExemptEncryption: false
+        # Measurement recordings (Documents/Measurements) in the Files app.
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: de.dl4ste.mumble

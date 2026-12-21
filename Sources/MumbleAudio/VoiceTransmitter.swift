@@ -31,19 +31,23 @@ public struct TransmitSettings: Sendable, Equatable {
     /// Linear gain for the microphone signal before voice activation and
     /// encoder (1: unchanged, 0: silence); see `TransmitVolume`.
     public var inputGain: Float
+    /// Equalizer for the microphone signal, in front of `inputGain`
+    /// (`TransmitEQ.flat`: unchanged).
+    public var equalizer: TransmitEQ
 
     /// Largest permitted `inputGain` (+24 dB).
     public static let maxInputGain: Float = 16
 
     public init(mode: TransmitMode = .pushToTalk, bitrate: Int = 40_000, framesPerPacket: Int = 2,
                 voiceActivation: VoiceActivityDetector.Configuration = .init(),
-                target: UInt32 = AudioContext.normal, inputGain: Float = 1) {
+                target: UInt32 = AudioContext.normal, inputGain: Float = 1, equalizer: TransmitEQ = .flat) {
         self.mode = mode
         self.bitrate = bitrate
         self.framesPerPacket = framesPerPacket
         self.voiceActivation = voiceActivation
         self.target = target
         self.inputGain = inputGain
+        self.equalizer = equalizer
     }
 
     /// Largest Opus payload per packet; with the header the packet stays below
@@ -59,6 +63,7 @@ public struct TransmitSettings: Sendable, Equatable {
         copy.bitrate = min(510_000, packetLimit, max(6_000, bitrate))
         copy.target = min(31, target)
         copy.inputGain = inputGain.isFinite ? min(Self.maxInputGain, max(0, inputGain)) : 1
+        copy.equalizer = equalizer.normalized
         return copy
     }
 
@@ -152,6 +157,7 @@ public final class VoiceEncoder {
 
     private let encoder: OpusEncoder
     private var vad: VoiceActivityDetector
+    private var equalizer: TransmitEQProcessor
     private var pending: [Float] = []
     private var packetBuffer: [Float] = []
     private var bufferedFrames = 0
@@ -164,6 +170,7 @@ public final class VoiceEncoder {
         encoder.bitrate = settings.bitrate
         try encoder.setVBR(true)
         vad = VoiceActivityDetector(configuration: settings.voiceActivation)
+        equalizer = TransmitEQProcessor(equalizer: settings.equalizer)
         framesPerPacket = settings.framesPerPacket
         self.settings = settings
         effectiveSettings = settings
@@ -177,6 +184,9 @@ public final class VoiceEncoder {
         let newSettings = newSettings.normalized
         if newSettings.voiceActivation != settings.voiceActivation {
             vad.configuration = newSettings.voiceActivation
+        }
+        if newSettings.equalizer != settings.equalizer {
+            equalizer.setEqualizer(newSettings.equalizer)
         }
         settings = newSettings
         applyLimits()
@@ -250,6 +260,7 @@ public final class VoiceEncoder {
 
     private func processFrame(_ frame: [Float], into events: inout [Event]) {
         var frame = frame
+        equalizer.process(&frame)
         // Before voice activation, so that its threshold sees the level
         // that is actually sent.
         TransmitVolume.apply(gain: settings.inputGain, to: &frame)

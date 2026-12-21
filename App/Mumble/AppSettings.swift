@@ -33,6 +33,9 @@ enum AppSettings {
         static let headsetButtonPushToTalk = "headsetButtonPushToTalk"
         static let bluetoothMicPushToTalk = "bluetoothMicPushToTalk"
         static let transmitTimeLimitSeconds = "transmitTimeLimitSeconds"
+        static let transmitEQEnabled = "transmitEQEnabled"
+        /// `TransmitEQProfiles` as JSON.
+        static let transmitEQProfiles = "transmitEQProfiles"
     }
 
     enum Default {
@@ -50,6 +53,7 @@ enum AppSettings {
         static let headsetButtonPushToTalk = false
         static let bluetoothMicPushToTalk = false
         static let transmitTimeLimitSeconds = 120
+        static let transmitEQEnabled = true
     }
 
     static let bitrates = [16, 24, 32, 40, 48, 64, 96]
@@ -67,15 +71,39 @@ enum AppSettings {
         TransmitMode(rawValue: value(Key.transmitMode, Default.transmitMode)) ?? .pushToTalk
     }
 
-    static var transmitSettings: TransmitSettings {
+    /// Transmit values with the equalizer of the given kind of input.
+    static func transmitSettings(inputRoute: TransmitInputRoute) -> TransmitSettings {
         TransmitSettings(
             mode: transmitMode,
             bitrate: value(Key.bitrateKbps, Default.bitrateKbps) * 1_000,
             framesPerPacket: max(1, value(Key.packetMilliseconds, Default.packetMilliseconds) / 10),
             voiceActivation: .init(threshold: Float(value(Key.vadThreshold, Default.vadThreshold)), minimumSNR: 10,
                                    holdFrames: max(0, value(Key.vadHoldMilliseconds, Default.vadHoldMilliseconds) / 10)),
-            inputGain: Float(TransmitVolume.gain(forLevel: value(Key.transmitVolumeLevel, Default.transmitVolumeLevel)))
+            inputGain: transmitGain,
+            equalizer: transmitEQEnabled ? transmitEQProfiles[inputRoute] : .flat
         )
+    }
+
+    /// Linear transmit gain from the volume slider.
+    static var transmitGain: Float {
+        Float(TransmitVolume.gain(forLevel: value(Key.transmitVolumeLevel, Default.transmitVolumeLevel)))
+    }
+
+    static var transmitEQEnabled: Bool {
+        value(Key.transmitEQEnabled, Default.transmitEQEnabled)
+    }
+
+    /// Equalizer per kind of input; defaults for missing or unreadable values.
+    static var transmitEQProfiles: TransmitEQProfiles {
+        get {
+            guard let data = defaults.data(forKey: Key.transmitEQProfiles),
+                  let profiles = try? JSONDecoder().decode(TransmitEQProfiles.self, from: data)
+            else { return TransmitEQProfiles() }
+            return profiles
+        }
+        set {
+            defaults.set(try? JSONEncoder().encode(newValue), forKey: Key.transmitEQProfiles)
+        }
     }
 
     static var audioOptions: VoiceAudioEngine.Options {

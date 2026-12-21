@@ -20,6 +20,10 @@ final class AppModel {
     /// Microphone level in dBFS.
     private(set) var inputLevel: Float = -96
     private(set) var microphoneAvailable = false
+    /// Kind of microphone input; selects the equalizer profile.
+    private(set) var inputRoute = VoiceAudioEngine.currentInputRoute().route
+    /// Sample rate of the recording hardware (last reported).
+    private(set) var captureSampleRate: Double?
     /// Bitrate and packet length actually used after the server's
     /// bandwidth limit (`nil`: not connected).
     private(set) var effectiveBitrate: Int?
@@ -114,6 +118,9 @@ final class AppModel {
     private var supervisor = ReconnectSupervisor(policy: AppModel.reconnectPolicy)
     private var client: MumbleClient?
     private var output: VoiceAudioEngine?
+    /// Audio only for a measurement recording without a session.
+    private var measurementAudio: VoiceAudioEngine?
+    private var measurementAudioTasks: [Task<Void, Never>] = []
     /// Tasks of the current connection (end with every reconnect).
     private var tasks: [Task<Void, Never>] = []
     /// Tasks of the whole session (audio events, network path).
@@ -321,6 +328,8 @@ final class AppModel {
                 self.networkPathChanged(path)
             }
         })
+        // A measurement without a session hands over to the session's audio.
+        let previousAudio = stopMeasurementAudio()
         let output = VoiceAudioEngine(options: AppSettings.audioOptions)
         self.output = output
         sessionTasks.append(Task {
@@ -334,6 +343,7 @@ final class AppModel {
         // the session ends. Push-to-talk and voice activity only gate
         // sending; the running input keeps the app alive in the background.
         let start = Task {
+            await previousAudio?.value
             let options = AppSettings.audioOptions
             let permitted = await VoiceAudioEngine.requestRecordPermission()
             if !permitted {
@@ -445,7 +455,7 @@ final class AppModel {
         let client = MumbleClient.network(host: favorite.host, port: favorite.port, configuration: configuration,
                                           identity: sessionIdentity?.identity, trustPolicy: trust)
         self.client = client
-        client.transmitSettings = AppSettings.transmitSettings
+        client.transmitSettings = AppSettings.transmitSettings(inputRoute: inputRoute)
         microphone.client = client
         latch.releaseAll()
         applyLatch()
@@ -543,7 +553,7 @@ final class AppModel {
     /// headset button and time limit to the running session.
     /// Audio options take effect on the next connection.
     func settingsChanged() {
-        let settings = AppSettings.transmitSettings
+        let settings = AppSettings.transmitSettings(inputRoute: inputRoute)
         if settings.mode != .pushToTalk, latch.releaseAll() { applyLatch() }
         latch.timeLimit = AppSettings.transmitTimeLimit
         scheduleLatchExpiry()
@@ -677,7 +687,11 @@ final class AppModel {
         case .log(let text):
             log.add("Audio: \(text)")
         case .captureFormat(let rate, let channels):
+            captureSampleRate = rate
             log.add("Microphone: \(Int(rate)) Hz, \(channels) channel(s)")
+        case .inputRoute(let route, let input):
+            log.add("Microphone input: \(input) → equalizer profile \(route.rawValue)")
+            setInputRoute(route)
         case .error(let message):
             audioError = message
             log.add("Audio error: \(message)")
@@ -1039,19 +1053,108 @@ final class AppModel {
     }
 }
 
+// MARK: Equalizer and measurement recording
+
+extension AppModel {
+    /// The microphone input changed: apply its equalizer profile.
+    private func setInputRoute(_ route: TransmitInputRoute) {
+        guard route != inputRoute else { return }
+        inputRoute = route
+        client?.transmitSettings = AppSettings.transmitSettings(inputRoute: route)
+    }
+
+    /// After a change of the equalizer: apply it to the running session.
+    func transmitSettingsChanged() {
+        client?.transmitSettings = AppSettings.transmitSettings(inputRoute: inputRoute)
+    }
+
+    /// Without running audio: the kind of input from the current route.
+    func refreshInputRoute() {
+        guard output == nil, measurementAudio == nil else { return }
+        setInputRoute(VoiceAudioEngine.currentInputRoute().route)
+    }
+
+    /// Feeds the microphone signal into `measurement`. With a session the
+    /// running recording is used; without one, audio is started for the
+    /// measurement alone (nothing is sent). Returns an error text if no
+    /// recording is possible.
+    func beginMeasurementCapture(_ measurement: TransmitMeasurement) async -> String? {
+        microphone.measurement = measurement
+        if output != nil {
+            await audioStart?.value
+            return microphoneAvailable ? nil : String(localized: "No microphone permission")
+        }
+        guard measurementAudio == nil else { return nil }
+        guard await VoiceAudioEngine.requestRecordPermission() else {
+            microphone.measurement = nil
+            return String(localized: "No microphone permission")
+        }
+        // A session may have started meanwhile; it records for the measurement.
+        guard output == nil else { return nil }
+        let engine = VoiceAudioEngine(options: AppSettings.audioOptions)
+        measurementAudio = engine
+        measurementAudioTasks.append(Task {
+            for await event in engine.events { self.logAudioEvent(event) }
+        })
+        let microphone = self.microphone
+        do {
+            let silence = AsyncStream<DecodedVoiceFrame> { $0.finish() }
+            try await engine.start(playing: silence, capture: { samples in microphone.process(samples) })
+            guard await engine.isCapturing else {
+                _ = stopMeasurementAudio()
+                return await engine.lastError ?? String(localized: "Recording could not be started")
+            }
+            log.add("Audio started for a measurement recording")
+            return nil
+        } catch {
+            _ = stopMeasurementAudio()
+            return error.localizedDescription
+        }
+    }
+
+    /// Ends feeding the measurement and stops audio started for it.
+    func endMeasurementCapture() {
+        microphone.measurement = nil
+        _ = stopMeasurementAudio()
+    }
+
+    /// Stops the audio of a measurement without a session; the returned
+    /// task ends when it is stopped.
+    private func stopMeasurementAudio() -> Task<Void, Never>? {
+        guard let engine = measurementAudio else { return nil }
+        measurementAudio = nil
+        let tasks = measurementAudioTasks
+        measurementAudioTasks.removeAll()
+        return Task {
+            await engine.stop()
+            for task in tasks { task.cancel() }
+            self.log.add("Audio for the measurement recording stopped")
+        }
+    }
+}
+
 /// Target of the recording: the current client. Recording keeps running
 /// across reconnects; only the target changes.
 final class MicrophoneTarget: @unchecked Sendable {
     private let lock = NSLock()
     private var current: MumbleClient?
+    private var currentMeasurement: TransmitMeasurement?
 
     var client: MumbleClient? {
         get { lock.withLock { current } }
         set { lock.withLock { current = newValue } }
     }
 
+    /// Also receives the recording while set.
+    var measurement: TransmitMeasurement? {
+        get { lock.withLock { currentMeasurement } }
+        set { lock.withLock { currentMeasurement = newValue } }
+    }
+
     /// Called from the serial queue of the recording.
     func process(_ samples: [Float]) {
+        let (client, measurement) = lock.withLock { (current, currentMeasurement) }
+        measurement?.append(samples)
         client?.processMicrophone(samples)
     }
 

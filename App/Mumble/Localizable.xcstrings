@@ -225,6 +225,16 @@
         }
       }
     },
+    "Band %lld" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Band %lld"
+          }
+        }
+      }
+    },
     "Bitrate" : {
       "localizations" : {
         "de" : {
@@ -729,6 +739,16 @@
         }
       }
     },
+    "Each kind of microphone input has its own settings; the profile of the current input applies immediately, also while transmitting." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jede Art von Mikrofoneingang hat eigene Einstellungen; das Profil des aktuellen Eingangs wirkt sofort, auch während des Sendens."
+          }
+        }
+      }
+    },
     "Echo Cancellation" : {
       "localizations" : {
         "de" : {
@@ -821,6 +841,16 @@
         }
       }
     },
+    "Equalizer" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Equalizer"
+          }
+        }
+      }
+    },
     "Error" : {
       "localizations" : {
         "de" : {
@@ -891,12 +921,32 @@
         }
       }
     },
+    "Frequency" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Frequenz"
+          }
+        }
+      }
+    },
     "From" : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Von"
+          }
+        }
+      }
+    },
+    "Gain" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verstärkung"
           }
         }
       }
@@ -977,6 +1027,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Hex-Bytes an 1101"
+          }
+        }
+      }
+    },
+    "High Shelf" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Höhen-Shelf"
+          }
+        }
+      }
+    },
+    "High-Pass" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hochpass"
           }
         }
       }
@@ -1154,6 +1224,16 @@
         }
       }
     },
+    "Low Shelf" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tiefen-Shelf"
+          }
+        }
+      }
+    },
     "Low-Latency Recording" : {
       "localizations" : {
         "de" : {
@@ -1181,6 +1261,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ich"
+          }
+        }
+      }
+    },
+    "Measurement" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Messung"
+          }
+        }
+      }
+    },
+    "Measurement Recording (20 s)" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mess-Aufnahme (20 s)"
           }
         }
       }
@@ -1459,6 +1559,16 @@
         }
       }
     },
+    "No microphone signal" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kein Mikrofonsignal"
+          }
+        }
+      }
+    },
     "No packet received yet" : {
       "localizations" : {
         "de" : {
@@ -1732,6 +1842,16 @@
         }
       }
     },
+    "Profile: %@" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Profil: %@"
+          }
+        }
+      }
+    },
     "Protects the private key in the file. Without a password, anyone with the file can use your identity." : {
       "localizations" : {
         "de" : {
@@ -1763,6 +1883,16 @@
         }
       }
     },
+    "Q" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Güte (Q)"
+          }
+        }
+      }
+    },
     "Read 1102/1103" : {
       "localizations" : {
         "de" : {
@@ -1779,6 +1909,36 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Bereit"
+          }
+        }
+      }
+    },
+    "Recording could not be started" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aufnahme konnte nicht gestartet werden"
+          }
+        }
+      }
+    },
+    "Recording… %lld s" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aufnahme … noch %lld s"
+          }
+        }
+      }
+    },
+    "Records 20 s of the microphone signal as it arrives and as it is sent (after equalizer and transmit volume), with the input route and the settings. Speak normally while it runs. Without a connection the microphone is started only for the measurement; nothing is sent. Files: Files app > On My iPhone > Mumble > Measurements." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nimmt 20 s des Mikrofonsignals auf, so wie es ankommt und so wie es gesendet wird (nach Equalizer und Sendelautstärke), dazu Eingangsroute und Einstellungen. Während der Aufnahme normal sprechen. Ohne Verbindung wird das Mikrofon nur für die Messung gestartet; gesendet wird nichts. Dateien: App „Dateien“ > Auf meinem iPhone > Mumble > Measurements."
           }
         }
       }
@@ -1813,6 +1973,26 @@
         }
       }
     },
+    "Reset" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zurücksetzen"
+          }
+        }
+      }
+    },
+    "Resets the edited profile to its default." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Setzt das bearbeitete Profil auf seinen Standard zurück."
+          }
+        }
+      }
+    },
     "Resume" : {
       "localizations" : {
         "de" : {
@@ -1833,12 +2013,32 @@
         }
       }
     },
+    "Saved: Measurements/%@" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gespeichert: Measurements/%@"
+          }
+        }
+      }
+    },
     "Saving failed: %@" : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Speichern fehlgeschlagen: %@"
+          }
+        }
+      }
+    },
+    "Saving…" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wird gespeichert …"
           }
         }
       }
@@ -1989,6 +2189,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Lautsprecher statt Hörmuschel"
+          }
+        }
+      }
+    },
+    "Starting microphone…" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mikrofon wird gestartet …"
           }
         }
       }
@@ -2223,6 +2433,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "An: %@"
+          }
+        }
+      }
+    },
+    "Transmit Equalizer" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sende-Equalizer"
           }
         }
       }
@@ -2531,6 +2751,16 @@
         }
       }
     },
+    "Wired" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kabel"
+          }
+        }
+      }
+    },
     "With a certificate, the server recognizes you as a registered user. You manage certificates in the settings." : {
       "localizations" : {
         "de" : {
@@ -2617,6 +2847,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "mit Kommentar"
+          }
+        }
+      }
+    },
+    "iPad Microphone" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iPad-Mikrofon"
+          }
+        }
+      }
+    },
+    "iPhone Microphone" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iPhone-Mikrofon"
           }
         }
       }

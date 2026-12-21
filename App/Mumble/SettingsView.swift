@@ -58,6 +58,9 @@ struct SettingsView: View {
                     if let limit = model.bandwidthLimit {
                         LabeledContent("Server Limit", value: String(format: "%.0f kbit/s", Double(limit) / 1_000))
                     }
+                    NavigationLink { TransmitEqualizerView() } label: {
+                        Label("Transmit Equalizer", systemImage: "slider.vertical.3")
+                    }
                 } header: {
                     Text("Transmitting")
                 } footer: {
