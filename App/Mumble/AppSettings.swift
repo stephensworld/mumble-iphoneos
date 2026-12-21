@@ -36,6 +36,8 @@ enum AppSettings {
         static let transmitEQEnabled = "transmitEQEnabled"
         /// `TransmitEQProfiles` as JSON.
         static let transmitEQProfiles = "transmitEQProfiles"
+        /// `TransmitEQProfiles.defaultsVersion` the stored profiles are at.
+        static let transmitEQDefaultsVersion = "transmitEQDefaultsVersion"
     }
 
     enum Default {
@@ -138,6 +140,14 @@ enum AppSettings {
             let bluetooth = Key.playbackVolumeLevel(for: .bluetooth)
             if defaults.object(forKey: bluetooth) == nil { defaults.set(level, forKey: bluetooth) }
             defaults.removeObject(forKey: Key.legacyPlaybackVolumeLevel)
+        }
+        // Stored equalizers still at a former default get the current one.
+        let eqVersion = defaults.integer(forKey: Key.transmitEQDefaultsVersion)
+        if eqVersion < TransmitEQProfiles.defaultsVersion {
+            if defaults.data(forKey: Key.transmitEQProfiles) != nil {
+                transmitEQProfiles = transmitEQProfiles.updatingDefaults(fromVersion: eqVersion)
+            }
+            defaults.set(TransmitEQProfiles.defaultsVersion, forKey: Key.transmitEQDefaultsVersion)
         }
     }
 

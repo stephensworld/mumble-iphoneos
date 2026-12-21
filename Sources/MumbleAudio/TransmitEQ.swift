@@ -62,9 +62,16 @@ public struct TransmitEQ: Codable, Sendable, Equatable {
     /// All bands at 0 dB, high-pass off.
     public static let flat = TransmitEQ()
 
-    /// Starting point for a Bluetooth hand microphone (HFP, 16 kHz).
-    /// Flat until measured values are available.
-    public static let bluetoothHandMicDefault = TransmitEQ()
+    /// Starting point for a Bluetooth hand microphone (HFP, 16 kHz),
+    /// measured on one of them against the built-in microphone:
+    /// the HFP capture lacks 5 to 15 dB below 300 Hz and above 5 kHz and
+    /// stresses 450 Hz and 1.5 kHz, which sounds pressed.
+    public static let bluetoothHandMicDefault = TransmitEQ(
+        highPassEnabled: true, highPassFrequency: 70,
+        lowShelf: Band(frequency: 260, gain: 6),
+        peaks: [Band(frequency: 450, gain: -4, q: 1.3), Band(frequency: 1_500, gain: -3, q: 0.9),
+                Band(frequency: 3_500, gain: -1.5, q: 1.2)],
+        highShelf: Band(frequency: 5_000, gain: 6))
 
     /// Changes nothing.
     public var isFlat: Bool {
@@ -295,6 +302,21 @@ public struct TransmitEQProfiles: Codable, Sendable, Equatable {
         self.bluetooth = bluetooth
         self.builtIn = builtIn
         self.wired = wired
+    }
+
+    /// Version of the defaults; stored profiles of an older version are
+    /// brought up to date by `updatingDefaults(fromVersion:)`.
+    public static let defaultsVersion = 1
+
+    /// Profiles still at a former, untouched default get the current one;
+    /// edited profiles stay as they are.
+    public func updatingDefaults(fromVersion version: Int) -> TransmitEQProfiles {
+        var copy = self
+        // Version 0: the Bluetooth default was flat.
+        if version < 1, bluetooth.isFlat {
+            copy.bluetooth = TransmitEQ.bluetoothHandMicDefault
+        }
+        return copy
     }
 
     public static func defaultEqualizer(for route: TransmitInputRoute) -> TransmitEQ {

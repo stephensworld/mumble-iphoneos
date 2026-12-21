@@ -141,6 +141,29 @@ struct TransmitEQTests {
         #expect(partial == TransmitEQProfiles())
     }
 
+    @Test func untouchedFlatBluetoothProfileGetsTheNewDefault() {
+        #expect(!TransmitEQ.bluetoothHandMicDefault.isFlat)
+        let bluetooth = TransmitEQ.bluetoothHandMicDefault.normalized
+        #expect(bluetooth == TransmitEQ.bluetoothHandMicDefault)
+        let bands = [bluetooth.lowShelf, bluetooth.highShelf] + bluetooth.peaks
+        #expect(bands.allSatisfy { $0.gain <= 6 })
+        for frequency in stride(from: 50.0, through: 7_500, by: 50) {
+            #expect(bluetooth.response(atFrequency: frequency) <= 6)
+        }
+
+        var old = TransmitEQProfiles(bluetooth: .flat)
+        old.wired.peaks[0].gain = 2
+        let updated = old.updatingDefaults(fromVersion: 0)
+        #expect(updated.bluetooth == TransmitEQ.bluetoothHandMicDefault)
+        #expect(updated.wired == old.wired)
+        #expect(updated.builtIn == old.builtIn)
+
+        var edited = TransmitEQProfiles(bluetooth: .flat)
+        edited.bluetooth.peaks[1].gain = -2
+        #expect(edited.updatingDefaults(fromVersion: 0) == edited)
+        #expect(old.updatingDefaults(fromVersion: TransmitEQProfiles.defaultsVersion) == old)
+    }
+
     @Test func encoderAppliesTheEqualizer() throws {
         var eq = TransmitEQ.flat
         eq.peaks[1] = .init(frequency: 1_000, gain: 12, q: 1)
