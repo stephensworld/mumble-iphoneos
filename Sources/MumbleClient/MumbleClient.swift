@@ -579,6 +579,22 @@ public enum ClientError: Error, Sendable, Equatable {
     case messageTooLong(limit: Int)
 }
 
+extension ClientError: CustomStringConvertible, LocalizedError {
+    public var description: String {
+        switch self {
+        case .notSynchronized: String(localized: "not connected to the server yet", bundle: .module)
+        case .timeout: String(localized: "no answer from the server in time", bundle: .module)
+        case .disconnected(let reason?): String(localized: "disconnected: \(reason)", bundle: .module)
+        case .disconnected(nil): String(localized: "disconnected", bundle: .module)
+        case .emptyMessage: String(localized: "the message is empty", bundle: .module)
+        case .messageTooLong(let limit):
+            String(localized: "the message is longer than \(limit) characters", bundle: .module)
+        }
+    }
+
+    public var errorDescription: String? { description }
+}
+
 #if canImport(Network)
 extension MumbleClient {
     /// Client over the network (TLS over TCP and UDP with Network.framework).

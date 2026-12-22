@@ -32,6 +32,26 @@
         }
       }
     },
+    "disconnected" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "getrennt"
+          }
+        }
+      }
+    },
+    "disconnected: %@" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "getrennt: %@"
+          }
+        }
+      }
+    },
     "network change" : {
       "comment" : "Reason for reconnecting after the network changed.",
       "localizations" : {
@@ -39,6 +59,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Netzwechsel"
+          }
+        }
+      }
+    },
+    "no answer from the server in time" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "keine rechtzeitige Antwort vom Server"
+          }
+        }
+      }
+    },
+    "not connected to the server yet" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "noch nicht mit dem Server verbunden"
           }
         }
       }
@@ -61,6 +101,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "vom Server entfernt"
+          }
+        }
+      }
+    },
+    "the message is empty" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "die Nachricht ist leer"
+          }
+        }
+      }
+    },
+    "the message is longer than %lld characters" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "die Nachricht ist länger als %lld Zeichen"
           }
         }
       }

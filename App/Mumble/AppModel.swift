@@ -800,7 +800,7 @@ final class AppModel {
                 self.append(self.notice(String(localized: "Message not sent: longer than \(limit) characters")))
             } catch {
                 self.log.add("Message not sent: \(error)")
-                self.append(self.notice(String(localized: "Message not sent: \(String(describing: error))")))
+                self.append(self.notice(String(localized: "Message not sent: \(error.localizedDescription)")))
             }
         }
     }
@@ -834,7 +834,7 @@ final class AppModel {
 
     /// Moves a user into a channel; for the own user this is `join`.
     func move(_ session: UInt32, to channelID: UInt32) {
-        guard let client, let channel = server.channels[channelID], let user = server.users[session] else { return }
+        guard connectionState == .connected, let client, let channel = server.channels[channelID], let user = server.users[session] else { return }
         if session == server.ownSession {
             join(channel)
             return
@@ -847,7 +847,7 @@ final class AppModel {
                 try await client.moveUser(session, to: channelID)
             } catch {
                 self.log.add("Move failed: \(error)")
-                self.moveError = String(localized: "\(user.name) could not be moved: \(String(describing: error))")
+                self.moveError = String(localized: "\(user.name) could not be moved: \(error.localizedDescription)")
             }
         }
     }
@@ -860,11 +860,13 @@ final class AppModel {
 
     /// Whether moving is possible as far as known (unknown permissions count as allowed).
     func canMove(_ session: UInt32, to channelID: UInt32) -> Bool {
-        server.canMove(session, to: channelID) ?? true
+        guard connectionState == .connected else { return false }
+        return server.canMove(session, to: channelID) ?? true
     }
 
     /// Whether the own user may move `session` at all (`false` only if known).
     func mayMoveOthers(_ session: UInt32) -> Bool {
+        guard connectionState == .connected else { return false }
         guard let user = server.users[session], session != server.ownSession else { return true }
         return server.channels[user.channelID]?.knownPermissions?.allowsMove ?? true
     }
