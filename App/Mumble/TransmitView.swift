@@ -125,6 +125,12 @@ private struct TouchDownArea: UIViewRepresentable {
         context.coordinator.onChange = onChange
     }
 
+    /// Removed while held (e.g. the panel disappears on a connection
+    /// loss): the recognizer reports no end any more, so release here.
+    static func dismantleUIView(_ uiView: UIView, coordinator: Coordinator) {
+        coordinator.release()
+    }
+
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {
         var onChange: (Bool) -> Void
         private var pressed = false
@@ -138,12 +144,16 @@ private struct TouchDownArea: UIViewRepresentable {
                 pressed = true
                 onChange(true)
             case .ended, .cancelled, .failed:
-                guard pressed else { return }
-                pressed = false
-                onChange(false)
+                release()
             default:
                 break
             }
+        }
+
+        func release() {
+            guard pressed else { return }
+            pressed = false
+            onChange(false)
         }
 
         /// Never wait for the scroll view or other recognizers.
