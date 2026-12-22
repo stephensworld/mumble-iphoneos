@@ -153,11 +153,14 @@ public actor MumbleClient {
     /// Own mute state before "self-deafened".
     private var mutedBeforeDeaf = false
 
+    /// - Parameter makeDatagramTransport: fresh UDP transport for a new
+    ///   attempt after UDP could not be opened.
     public init(controlTransport: any ByteStreamTransport,
                 datagramTransport: (any DatagramTransport)?,
                 configuration: ClientConfiguration,
                 jitterConfiguration: JitterBuffer.Configuration = .init(),
-                transmitSettings: TransmitSettings = .init()) {
+                transmitSettings: TransmitSettings = .init(),
+                makeDatagramTransport: (@Sendable () -> any DatagramTransport)? = nil) {
         do {
             transmitter = try VoiceTransmitter(settings: transmitSettings)
         } catch {
@@ -165,7 +168,7 @@ public actor MumbleClient {
         }
         control = ControlConnection(transport: controlTransport)
         self.controlTransport = controlTransport
-        voice = VoiceChannel(datagram: datagramTransport)
+        voice = VoiceChannel(datagram: datagramTransport, makeDatagram: makeDatagramTransport)
         receiver = VoiceReceiver(configuration: jitterConfiguration)
         self.configuration = configuration
         (connectionStates, statesContinuation) = AsyncStream.makeStream(
@@ -504,7 +507,7 @@ public actor MumbleClient {
         case .cryptSetup(let setup):
             await voice.handleCryptSetup(setup)
             // New key during the connection: start UDP now if necessary.
-            if connectionState == .connected { await voice.startUDP() }
+            if connectionState == .connected { startUDP() }
         case .ping(let ping):
             await voice.handleServerPing(ping)
         case .userRemove(let remove):
@@ -535,7 +538,7 @@ public actor MumbleClient {
                 }
                 setState(.connected)
                 await receiver.start()
-                await voice.startUDP()
+                startUDP()
             case .rejected(let type, let reason):
                 let text = reason ?? type.map { "\($0)" } ?? String(localized: "rejected", bundle: .module)
                 connectionEnded(reason: text, cause: .rejected(type, reason: reason))
@@ -548,6 +551,13 @@ public actor MumbleClient {
                 break
             }
         }
+    }
+
+    /// Opens UDP without holding up the message handling: connecting may
+    /// wait (no network yet, Local Network permission).
+    private func startUDP() {
+        let voice = self.voice
+        Task { await voice.startUDP() }
     }
 
     private func connectionEnded(reason: String?, cause: DisconnectCause) {
@@ -586,7 +596,8 @@ extension MumbleClient {
         MumbleClient(
             controlTransport: NetworkTransport(host: host, port: port, identity: identity, trustPolicy: trustPolicy),
             datagramTransport: NetworkDatagramTransport(host: host, port: port),
-            configuration: configuration
+            configuration: configuration,
+            makeDatagramTransport: { NetworkDatagramTransport(host: host, port: port) }
         )
     }
 }

@@ -207,3 +207,68 @@ struct VoiceChannelTests {
         #expect(status.remote == PacketStats(good: 12, late: 0, lost: 2, resync: 0))
     }
 }
+
+@Suite("Voice channel UDP retry")
+struct VoiceChannelUDPRetryTests {
+    @Test func failedUDPIsRetriedWithAFreshTransport() async throws {
+        let working = InMemoryDatagramTransport()
+        let channel = VoiceChannel(datagram: StuckDatagramTransport(failing: true), udpRetryInterval: .seconds(10),
+                                   makeDatagram: { working })
+        let server = FakeVoiceServer()
+        await channel.handleCryptSetup(server.setup)
+        let start = ContinuousClock.now
+        await channel.startUDP(now: start)
+        #expect(await !working.isConnected)
+
+        // Before the interval nothing happens, afterwards the fresh
+        // transport is connected and pinged.
+        await channel.sendUDPPing(now: start + .seconds(5))
+        #expect(await !working.isConnected)
+        await channel.startUDP(now: start + .seconds(11))
+        #expect(await working.isConnected)
+        var outgoing = working.outgoing.makeAsyncIterator()
+        let datagram = try #require(await outgoing.next())
+        guard case .ping = try server.decrypt(datagram) else {
+            Issue.record("no ping")
+            return
+        }
+    }
+
+    @Test func pingStartsTheRetryAfterTheInterval() async throws {
+        let working = InMemoryDatagramTransport()
+        let channel = VoiceChannel(datagram: StuckDatagramTransport(failing: true), udpRetryInterval: .zero,
+                                   makeDatagram: { working })
+        let server = FakeVoiceServer()
+        await channel.handleCryptSetup(server.setup)
+        await channel.startUDP()
+        await channel.sendUDPPing()
+        var outgoing = working.outgoing.makeAsyncIterator()
+        let datagram = try #require(await outgoing.next())
+        guard case .ping = try server.decrypt(datagram) else {
+            Issue.record("no ping")
+            return
+        }
+        await channel.close()
+    }
+
+    @Test func withoutFactoryUDPStaysOff() async {
+        let channel = VoiceChannel(datagram: StuckDatagramTransport(failing: true))
+        let server = FakeVoiceServer()
+        await channel.handleCryptSetup(server.setup)
+        await channel.startUDP()
+        await channel.startUDP()
+        #expect(await channel.path() == .tunnel)
+    }
+
+    @Test func closeEndsAWaitingAttempt() async {
+        let stuck = StuckDatagramTransport()
+        let channel = VoiceChannel(datagram: stuck)
+        let server = FakeVoiceServer()
+        await channel.handleCryptSetup(server.setup)
+        let attempt = Task { await channel.startUDP() }
+        try? await Task.sleep(for: .milliseconds(50))
+        await channel.close()
+        await attempt.value
+        #expect(await stuck.isClosed)
+    }
+}

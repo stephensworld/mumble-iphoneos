@@ -49,11 +49,18 @@ public actor VoiceChannel {
 
     private let audioContinuation: AsyncStream<AudioPacket>.Continuation
     private let controlContinuation: AsyncStream<ControlMessage>.Continuation
-    private let datagram: (any DatagramTransport)?
+    private var datagram: (any DatagramTransport)?
+    /// Creates a fresh transport for a new attempt after a failed one
+    /// (a transport can only be connected once).
+    private let makeDatagram: (@Sendable () -> any DatagramTransport)?
     private let crypt = CryptState()
     private var codec: UDPPacketCodec
     private var readerTask: Task<Void, Never>?
-    private var udpStarted = false
+    private var udpState = UDPState.idle
+    /// Start of the last UDP attempt.
+    private var lastUDPAttempt: ContinuousClock.Instant?
+    /// Counts UDP attempts, so that a reader of an earlier one is ignored.
+    private var udpAttempt = 0
     private let epoch = ContinuousClock.now
     private var lastUDPPingReply: ContinuousClock.Instant?
     private var udpPing: Duration?
@@ -63,10 +70,22 @@ public actor VoiceChannel {
 
     /// After this long without a UDP ping response, voice is tunneled.
     public let udpTimeout: Duration
+    /// After a failed UDP attempt, the next ping tries again after this long
+    /// with a fresh transport (if `makeDatagram` is given).
+    public let udpRetryInterval: Duration
+
+    private enum UDPState {
+        case idle, connecting, ready
+        /// The last attempt failed.
+        case failed
+    }
 
     public init(datagram: (any DatagramTransport)?, format: UDPPacketFormat = .protobuf,
-                udpTimeout: Duration = .seconds(12)) {
+                udpTimeout: Duration = .seconds(12), udpRetryInterval: Duration = .seconds(10),
+                makeDatagram: (@Sendable () -> any DatagramTransport)? = nil) {
         self.datagram = datagram
+        self.makeDatagram = datagram == nil ? nil : makeDatagram
+        self.udpRetryInterval = udpRetryInterval
         self.codec = UDPPacketCodec(format: format, role: .client)
         self.udpTimeout = udpTimeout
         (audio, audioContinuation) = AsyncStream.makeStream(of: AudioPacket.self, bufferingPolicy: .bufferingNewest(500))
@@ -156,29 +175,60 @@ public actor VoiceChannel {
     // MARK: UDP
 
     /// Opens the UDP channel and sends a first ping. Without a datagram
-    /// transport or key, nothing happens.
-    public func startUDP() async {
-        guard let datagram, !udpStarted, !closed, crypt.isValid else { return }
-        udpStarted = true
+    /// transport or key, nothing happens. After a failed attempt, a fresh
+    /// transport is used (with `makeDatagram`; otherwise UDP stays off).
+    public func startUDP(now: ContinuousClock.Instant = .now) async {
+        guard var datagram, udpState == .idle || udpState == .failed, !closed, crypt.isValid else { return }
+        if udpState == .failed {
+            guard let makeDatagram else { return }
+            datagram = makeDatagram()
+            self.datagram = datagram
+        }
+        udpState = .connecting
+        lastUDPAttempt = now
+        udpAttempt += 1
+        let attempt = udpAttempt
         do {
             try await datagram.connect()
         } catch {
-            // UDP not available: stay with the tunnel.
+            // UDP not available: stay with the tunnel, try again later.
+            udpState = .failed
+            await datagram.close()
             return
         }
+        guard !closed else { return }
+        udpState = .ready
         let incoming = datagram.incoming
+        readerTask?.cancel()
         readerTask = Task { [weak self] in
             for await bytes in incoming {
                 guard let self else { return }
                 await self.receiveDatagram(bytes)
             }
+            await self?.udpEnded(attempt: attempt)
         }
         await sendUDPPing()
     }
 
-    /// Sends an encrypted UDP ping.
+    /// The UDP transport ended by itself (e.g. failed after a network
+    /// change): try again later.
+    private func udpEnded(attempt: Int) {
+        guard !closed, attempt == udpAttempt, udpState == .ready else { return }
+        udpState = .failed
+    }
+
+    /// Sends an encrypted UDP ping. If the last UDP attempt failed and
+    /// `udpRetryInterval` has passed, starts a new attempt instead (without
+    /// waiting for it).
     public func sendUDPPing(now: ContinuousClock.Instant = .now) async {
-        guard let datagram, udpStarted, !closed else { return }
+        guard let datagram, !closed else { return }
+        guard udpState == .ready else {
+            if udpState == .failed, makeDatagram != nil, crypt.isValid,
+               let last = lastUDPAttempt, now - last >= udpRetryInterval {
+                Task { await self.startUDP() }
+            }
+            return
+        }
         let ping = UDPPing(timestamp: microseconds(since: epoch, until: now))
         guard let plain = try? codec.encode(ping), let encrypted = crypt.encrypt(plain) else { return }
         try? await datagram.send(encrypted)
