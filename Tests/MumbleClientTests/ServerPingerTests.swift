@@ -77,4 +77,14 @@ struct ServerPingerTests {
         #expect(start.duration(to: clock.now) < .seconds(2))
         #expect(await transport.isClosed)
     }
+
+    @Test func connectThatKeepsWaitingTimesOut() async {
+        let transport = StuckDatagramTransport()
+        let start = ContinuousClock.now
+        await #expect(throws: ServerPingError.timeout) {
+            try await ServerPinger.ping(using: transport, timeout: .milliseconds(200))
+        }
+        #expect(ContinuousClock.now - start < .seconds(2))
+        #expect(await transport.isClosed)
+    }
 }

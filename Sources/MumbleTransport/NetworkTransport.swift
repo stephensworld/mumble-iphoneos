@@ -30,6 +30,11 @@ public final class NetworkTransport: ByteStreamTransport, @unchecked Sendable {
     private let queue: DispatchQueue
     private let incomingContinuation: AsyncThrowingStream<[UInt8], any Error>.Continuation
     private let trustState: TrustState
+    /// How long the connection setup may stay in `.waiting` (seconds).
+    private let waitingTimeout: Int
+    /// Only used on `queue`.
+    private var waitingTimerStarted = false
+    private var lastWaitingError: NWError?
 
     // Protected by `lock`.
     private let lock = NSLock()
@@ -48,6 +53,7 @@ public final class NetworkTransport: ByteStreamTransport, @unchecked Sendable {
         let trustState = TrustState()
         self.queue = queue
         self.trustState = trustState
+        waitingTimeout = connectionTimeout
 
         let tls = NWProtocolTLS.Options()
         let sec = tls.securityProtocolOptions
@@ -139,10 +145,18 @@ public final class NetworkTransport: ByteStreamTransport, @unchecked Sendable {
             resumeConnect(with: .success(()))
             receiveNext()
         case .waiting(let error):
-            // Do not wait forever without a network or when the connection is
-            // refused: the app decides about a new attempt.
-            resumeConnect(with: .failure(mapped(error)))
-            connection.cancel()
+            if case .posix(.ECONNREFUSED) = error {
+                // Nobody listens: fail right away, the app decides about a
+                // new attempt.
+                resumeConnect(with: .failure(mapped(error)))
+                connection.cancel()
+            } else {
+                // E.g. no network yet, or the Local Network permission
+                // dialog on the first connection to a server in the LAN:
+                // Network.framework continues by itself once it can. Give
+                // up only after the time limit.
+                failAfterWaiting(error)
+            }
         case .failed(let error):
             let mappedError = mapped(error)
             resumeConnect(with: .failure(mappedError))
@@ -155,6 +169,25 @@ public final class NetworkTransport: ByteStreamTransport, @unchecked Sendable {
         @unknown default:
             break
         }
+    }
+
+    /// Fails the connection setup if it has not succeeded within
+    /// `waitingTimeout` of the first `.waiting`. Only on `queue`.
+    private func failAfterWaiting(_ error: NWError) {
+        lastWaitingError = error
+        guard !waitingTimerStarted else { return }
+        waitingTimerStarted = true
+        queue.asyncAfter(deadline: .now() + .seconds(waitingTimeout)) { [weak self] in
+            guard let self, self.isConnecting, let error = self.lastWaitingError else { return }
+            self.resumeConnect(with: .failure(self.mapped(error)))
+            self.connection.cancel()
+        }
+    }
+
+    private var isConnecting: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return connectContinuation != nil
     }
 
     private func receiveNext() {

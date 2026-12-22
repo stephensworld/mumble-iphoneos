@@ -60,7 +60,7 @@ public enum ServerPinger {
         }
 
         do {
-            try await transport.connect()
+            try await connect(transport, timeout: timeout)
             let info = try await withThrowingTaskGroup(of: ServerPingInfo?.self) { group in
                 group.addTask {
                     for await datagram in transport.incoming {
@@ -97,6 +97,29 @@ public enum ServerPinger {
         } catch {
             await transport.close()
             throw error
+        }
+    }
+}
+
+extension ServerPinger {
+    /// Connects, but waits at most `timeout` (e.g. while the system asks for
+    /// the Local Network permission, the transport keeps waiting).
+    static func connect(_ transport: any DatagramTransport, timeout: Duration) async throws {
+        try await withThrowingTaskGroup(of: Bool.self) { group in
+            group.addTask {
+                try await transport.connect()
+                return true
+            }
+            group.addTask {
+                try await Task.sleep(for: timeout)
+                return false
+            }
+            let connected = try await group.next() ?? false
+            group.cancelAll()
+            // Closing ends a connect that is still waiting.
+            if !connected { await transport.close() }
+            while (try? await group.next()) != nil {}
+            if !connected { throw ServerPingError.timeout }
         }
     }
 }

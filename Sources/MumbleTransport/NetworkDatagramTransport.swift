@@ -20,8 +20,14 @@ public final class NetworkDatagramTransport: DatagramTransport, @unchecked Senda
 
     /// A receive loop is running. Only used on `queue`.
     private var isReceiving = false
+    /// How long `connect()` may stay in `.waiting` (seconds).
+    private let waitingTimeout: Int
+    /// Only used on `queue`.
+    private var waitingTimerStarted = false
+    private var lastWaitingError: NWError?
 
-    public init(host: String, port: UInt16 = NetworkTransport.defaultPort) {
+    public init(host: String, port: UInt16 = NetworkTransport.defaultPort, waitingTimeout: Int = 10) {
+        self.waitingTimeout = waitingTimeout
         (incoming, incomingContinuation) = AsyncStream.makeStream(of: [UInt8].self,
                                                                   bufferingPolicy: .bufferingNewest(256))
         let parameters = NWParameters.udp
@@ -81,7 +87,9 @@ public final class NetworkDatagramTransport: DatagramTransport, @unchecked Senda
                 receiveNext()
             }
         case .waiting(let error):
-            resumeConnect(with: .failure(error))
+            // E.g. no network yet or the Local Network permission dialog:
+            // Network.framework continues by itself once it can.
+            failAfterWaiting(error)
         case .failed(let error):
             resumeConnect(with: .failure(error))
             incomingContinuation.finish()
@@ -93,6 +101,25 @@ public final class NetworkDatagramTransport: DatagramTransport, @unchecked Senda
         @unknown default:
             break
         }
+    }
+
+    /// Fails `connect()` if it has not succeeded within `waitingTimeout` of
+    /// the first `.waiting`. Only on `queue`.
+    private func failAfterWaiting(_ error: NWError) {
+        lastWaitingError = error
+        guard !waitingTimerStarted else { return }
+        waitingTimerStarted = true
+        queue.asyncAfter(deadline: .now() + .seconds(waitingTimeout)) { [weak self] in
+            guard let self, self.isConnecting, let error = self.lastWaitingError else { return }
+            self.resumeConnect(with: .failure(error))
+            self.connection.cancel()
+        }
+    }
+
+    private var isConnecting: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return connectContinuation != nil
     }
 
     private func receiveNext() {
