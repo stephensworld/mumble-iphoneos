@@ -154,6 +154,12 @@ public actor VoiceAudioEngine {
     private var modeSwitchLimiter = AudioRestartLimiter(minimumInterval: .zero, maximumBurst: 4,
                                                         window: .seconds(10))
 
+    /// Recording is wanted but could not be set up when the engine last
+    /// started (e.g. no input format while a Bluetooth route is still being
+    /// set up); the engine plays without it and recording is retried on the
+    /// next route or configuration change.
+    private var captureSetupFailed = false
+
     /// A session runs: the engine is supposed to render.
     private var isNeeded: Bool { consumeTask != nil || isCapturing }
 
@@ -229,7 +235,7 @@ public actor VoiceAudioEngine {
         consume(frames)
         do {
             try configureSession(reason: "start")
-            try startEngine(reason: "start")
+            try startEngine(reason: "start", toleratesCaptureFailure: false)
         } catch where isCapturing {
             log("start with recording failed: \(Self.describe(error)); trying playback only")
             isCapturing = false
@@ -284,6 +290,7 @@ public actor VoiceAudioEngine {
         playbackRoute = nil
         inputRoute = nil
         isCapturing = false
+        captureSetupFailed = false
         interrupted = false
         speakerOverridden = false
         log("engine stopped (session ended)")
@@ -391,7 +398,7 @@ public actor VoiceAudioEngine {
         isCapturing = true
         do {
             try configureSession(reason: "recording added")
-            try rebuildEngine(reason: "recording added")
+            try rebuildEngine(reason: "recording added", toleratesCaptureFailure: false)
         } catch {
             isCapturing = false
             report(error)
@@ -742,9 +749,22 @@ public actor VoiceAudioEngine {
 
     /// Connects the graph with the current hardware formats and starts the
     /// engine. Does not touch the audio session.
-    private func startEngine(reason: String) throws {
+    /// - Parameter toleratesCaptureFailure: if recording cannot be set up,
+    ///   start for playback anyway and retry recording later (restarts
+    ///   during the session); `false` throws instead (first start, which
+    ///   has its own playback-only fallback).
+    private func startEngine(reason: String, toleratesCaptureFailure: Bool = true) throws {
         do {
-            if isCapturing { try setUpCapture() }
+            captureSetupFailed = false
+            if isCapturing {
+                do {
+                    try setUpCapture()
+                } catch where toleratesCaptureFailure {
+                    captureSetupFailed = true
+                    log("recording setup failed (\(reason)): \(Self.describe(error)); playback only, "
+                        + "retrying on the next route or configuration change")
+                }
+            }
             reconnectPlaybackChain()
             engine.prepare()
             try engine.start()
@@ -806,7 +826,7 @@ public actor VoiceAudioEngine {
     /// Replaces the engine by a new object and starts it. Does not touch
     /// the audio session. Needed to add recording, after a reset of the
     /// media services and when a restart in place fails.
-    private func rebuildEngine(reason: String) throws {
+    private func rebuildEngine(reason: String, toleratesCaptureFailure: Bool = true) throws {
         pendingRecovery?.cancel()
         pendingRecovery = nil
         stopCaptureInternal(notify: false)
@@ -815,7 +835,7 @@ public actor VoiceAudioEngine {
         engine = AVAudioEngine()
         log("engine replaced by a new one (\(reason))")
         guard isNeeded else { return }
-        try startEngine(reason: reason)
+        try startEngine(reason: reason, toleratesCaptureFailure: toleratesCaptureFailure)
     }
 
     /// Restarts a stopped engine without touching the session: in place,
@@ -1176,8 +1196,18 @@ public actor VoiceAudioEngine {
         applyPlaybackRoute()
         applyInputRoute()
         applySessionMode(trigger: "route change: \(reason)")
+        retryCaptureIfNeeded(trigger: "route change: \(reason)")
     }
 #endif
+
+    /// Recording could not be set up at the last engine start: restart the
+    /// engine in place once the hardware reports an input again.
+    private func retryCaptureIfNeeded(trigger: String) {
+        guard captureSetupFailed, isCapturing, isNeeded, !interrupted, pendingRecovery == nil else { return }
+        let hardware = engine.inputNode.inputFormat(forBus: 0)
+        guard hardware.sampleRate > 0, hardware.channelCount > 0 else { return }
+        restartStoppedEngine(reason: "recording retry, \(trigger)")
+    }
 
     /// The hardware configuration changed (route, sample rate, channels).
     /// Debounced: several notifications in quick succession lead to one
@@ -1207,7 +1237,11 @@ public actor VoiceAudioEngine {
         let action = AudioRecovery.decide(trigger: .configurationChange, isNeeded: isNeeded,
                                           isInterrupted: interrupted, isEngineRunning: engine.isRunning)
         guard action == .restartInPlace else {
-            if isNeeded, !interrupted { log("configuration change ignored: engine still running") }
+            if captureSetupFailed, isNeeded, !interrupted {
+                retryCaptureIfNeeded(trigger: "configuration change")
+            } else if isNeeded, !interrupted {
+                log("configuration change ignored: engine still running")
+            }
             return
         }
         restartStoppedEngine(reason: "configuration change")
