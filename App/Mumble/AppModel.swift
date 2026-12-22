@@ -53,6 +53,9 @@ final class AppModel {
     var linkError: String?
     /// Failed move of another user, for an alert.
     var moveError: String?
+    /// Changes when known permissions became invalid (new connection, the
+    /// server flushed them); views ask for the ones they need again.
+    private(set) var permissionsGeneration = 0
     /// Last move of another user that the server has not confirmed yet.
     private var pendingMove: (session: UInt32, name: String, channel: UInt32, date: Date)?
     let log = AppLog()
@@ -967,6 +970,7 @@ final class AppModel {
                 log.add("Server certificate \(chain.isTrustedBySystem ? "confirmed by the system" : "trusted"): \(chain.sha256Fingerprint ?? "?")")
             }
         case .connected:
+            permissionsGeneration += 1
             let reconnected = supervisor.hasConnected
             perform(supervisor.handle(.connected))
             log.add((reconnected ? "Reconnected" : "Connected") + ", server \(server.serverVersion?.description ?? "?")")
@@ -1045,6 +1049,8 @@ final class AppModel {
             } else if let own = server.ownUser?.channelID, to == own || from == own {
                 playSound(to == own ? .userJoined : .userLeft)
             }
+        case .permissionsChanged(channel: nil):
+            permissionsGeneration += 1
         case .userLeft(let session, _, _, _):
             // Its player in the engine is no longer needed.
             if let output { Task { await output.removeSpeaker(session) } }

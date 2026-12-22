@@ -45,7 +45,7 @@ struct MoveUserView: View {
                     Button("Cancel") { dismiss() }
                 }
             }
-            .onAppear {
+            .task(id: model.permissionsGeneration) {
                 if let channel = model.server.users[session]?.channelID { model.requestPermissions(in: channel) }
             }
         }

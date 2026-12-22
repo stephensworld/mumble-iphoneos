@@ -145,8 +145,9 @@ struct ServerView: View {
         } message: {
             Text(model.moveError ?? "")
         }
-        .task(id: userChannelIDs) {
-            // Permissions for moving others are checked in their current channel.
+        .task(id: PermissionRequest(channels: userChannelIDs, generation: model.permissionsGeneration)) {
+            // Permissions for moving others are checked in their current
+            // channel; asked again after a reconnect or a flush.
             for id in userChannelIDs { model.requestPermissions(in: id) }
         }
     }
@@ -159,6 +160,12 @@ struct ServerView: View {
     /// Channel for the info sheet.
     struct ChannelSelection: Identifiable {
         let id: UInt32
+    }
+
+    /// Channels whose permissions are needed, and their validity.
+    struct PermissionRequest: Equatable {
+        let channels: [UInt32]
+        let generation: Int
     }
 
     /// User for the move sheet.
