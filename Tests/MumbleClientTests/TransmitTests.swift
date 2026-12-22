@@ -166,6 +166,35 @@ struct TransmitTests {
         await client.disconnect()
     }
 
+    @Test func restoredDeafReturnsToTheMuteStateFromBefore() async throws {
+        let (client, transport) = try await connectedClient(serverVersion: MumbleVersion(1, 5, 735),
+                                                            settings: .init(mode: .continuous))
+        // After reconnecting: deafened again, muted before deafening.
+        try await client.setSelfDeaf(true, mutedBeforeDeaf: true)
+        var echo = MumbleProto_UserState()
+        echo.session = 1
+        echo.selfDeaf = true
+        echo.selfMute = true
+        await transport.deliver(try ControlMessage.userState(echo).encoded())
+        let deadline = ContinuousClock.now + .seconds(2)
+        while await client.session.state.ownUser?.isSelfDeafened != true, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        try await client.setSelfDeaf(false)
+
+        let messages = try await collect(transport) { messages in
+            messages.filter { if case .userState = $0 { true } else { false } }.count >= 2
+        }
+        let states = messages.compactMap { message -> MumbleProto_UserState? in
+            if case .userState(let state) = message { return state }
+            return nil
+        }
+        #expect(states.count == 2)
+        #expect(states.last.map { $0.hasSelfDeaf && !$0.selfDeaf && $0.hasSelfMute && $0.selfMute } == true)
+        #expect(client.transmitter.isMuted)
+        await client.disconnect()
+    }
+
     @Test func selfMuteAndDeafSendUserStateAndStopSending() async throws {
         let (client, transport) = try await connectedClient(serverVersion: MumbleVersion(1, 5, 735),
                                                             settings: .init(mode: .continuous))

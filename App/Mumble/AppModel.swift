@@ -162,7 +162,10 @@ final class AppModel {
     private var sessionIdentity: StoredIdentity?
     /// Channel and mute/deafen before the connection loss, restored after
     /// reconnecting.
-    private var restoreState: (channelID: UInt32, muted: Bool, deafened: Bool)?
+    private var restoreState: (channelID: UInt32, muted: Bool, deafened: Bool, mutedBeforeDeaf: Bool)?
+    /// Own mute state before self-deafening (as the client keeps it), so
+    /// that undeafening after a reconnect returns to it.
+    private var mutedBeforeDeaf = false
 
     /// Once when the app starts: wire up the headset button and the
     /// Bluetooth hand microphone, prepare the system push-to-talk button.
@@ -195,6 +198,7 @@ final class AppModel {
         messages = []
         unreadCount = 0
         restoreState = nil
+        mutedBeforeDeaf = false
         isAudioSuspended = false
         serverName = favorite.displayName
         sessionFavorite = favorite
@@ -690,6 +694,7 @@ final class AppModel {
     func toggleSelfDeaf() {
         guard let client else { return }
         let deafened = !isSelfDeafened
+        if deafened { mutedBeforeDeaf = isSelfMuted }
         Task {
             do { try await client.setSelfDeaf(deafened) } catch { self.log.add("Deafen failed: \(error)") }
         }
@@ -1009,7 +1014,7 @@ final class AppModel {
     /// reconnecting.
     private func rememberRestoreState() {
         guard let own = server.ownUser else { return }
-        restoreState = (own.channelID, own.isSelfMuted, own.isSelfDeafened)
+        restoreState = (own.channelID, own.isSelfMuted, own.isSelfDeafened, mutedBeforeDeaf)
     }
 
     private func restoreAfterReconnect(_ client: MumbleClient) {
@@ -1019,7 +1024,7 @@ final class AppModel {
             let state = await client.session.state
             do {
                 if restore.deafened {
-                    try await client.setSelfDeaf(true)
+                    try await client.setSelfDeaf(true, mutedBeforeDeaf: restore.mutedBeforeDeaf)
                 } else if restore.muted {
                     try await client.setSelfMute(true)
                 }

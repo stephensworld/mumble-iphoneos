@@ -389,13 +389,20 @@ public actor MumbleClient {
 
     /// Self-deafen or undeafen. Deafened implies muted; when undeafening,
     /// the previous mute state applies again.
-    public func setSelfDeaf(_ deafened: Bool) async throws {
+    /// - Parameter mutedBeforeDeaf: mute state to return to when
+    ///   undeafening, e.g. restored after reconnecting; by default the
+    ///   current one.
+    public func setSelfDeaf(_ deafened: Bool, mutedBeforeDeaf mutedBefore: Bool? = nil) async throws {
         guard let own = await session.state.ownUser else { throw ClientError.notSynchronized }
         var state = MumbleProto_UserState()
         state.session = own.session
         state.selfDeaf = deafened
         if deafened {
-            if !own.isSelfDeafened { mutedBeforeDeaf = own.isSelfMuted }
+            if let mutedBefore {
+                mutedBeforeDeaf = mutedBefore
+            } else if !own.isSelfDeafened {
+                mutedBeforeDeaf = own.isSelfMuted
+            }
             state.selfMute = true
         } else if own.isSelfDeafened {
             state.selfMute = mutedBeforeDeaf
