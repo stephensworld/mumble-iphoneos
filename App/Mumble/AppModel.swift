@@ -152,9 +152,15 @@ final class AppModel {
     /// Network path when the current connection was established.
     private var connectionPath: NetworkPathSnapshot?
     private var trustContinuation: CheckedContinuation<Bool, Never>?
+    /// The user trusted the certificate during the current attempt (the
+    /// server may have given up on the handshake while the dialog was open).
+    private var trustedDuringAttempt = false
     let trustStore = UserDefaultsCertificateStore()
     /// Recording delivers here; points to the current client.
     private let microphone = MicrophoneTarget()
+
+    /// The current session is the automatic second attempt after trusting.
+    private var isRetryAfterTrust = false
 
     /// Data of the connected entry for reconnecting.
     private var sessionFavorite: ServerFavorite?
@@ -182,8 +188,11 @@ final class AppModel {
     }
 
     /// Connects to an entry of the server list.
-    func connect(to favorite: ServerFavorite, password: String?) {
+    /// - Parameter isRetryAfterTrust: second attempt after the first one
+    ///   failed right after the certificate was trusted (only once).
+    func connect(to favorite: ServerFavorite, password: String?, isRetryAfterTrust: Bool = false) {
         guard !isSessionActive else { return }
+        self.isRetryAfterTrust = isRetryAfterTrust
         let favorite = favorite.normalized()
         guard favorite.isValid else {
             log.add("Incomplete entry: \(favorite.validationError ?? "?")")
@@ -464,6 +473,7 @@ final class AppModel {
         connectionPath = networkPath
         connectionState = .connecting
         connectionGeneration += 1
+        trustedDuringAttempt = false
         if attempt > 0 { log.add("Reconnecting (attempt \(attempt))") }
 
         var configuration = ClientConfiguration(
@@ -932,6 +942,7 @@ final class AppModel {
         trustContinuation = nil
         if trustRequest != nil {
             log.add(trusted ? "Certificate trusted" : "Certificate rejected")
+            if trusted { trustedDuringAttempt = true }
         }
         trustRequest = nil
         continuation?.resume(returning: trusted)
@@ -1005,9 +1016,19 @@ final class AppModel {
         guard self.client === client else { return }
         log.add("Disconnected: \(Self.describe(cause))")
         if supervisor.phase == .connected { rememberRestoreState() }
+        // The first attempt is not repeated by the supervisor; if it failed
+        // right after the user trusted the certificate (the server stopped
+        // waiting for the handshake), try once more: the certificate is
+        // stored now, so no dialog appears again.
+        let retryAfterTrust = trustedDuringAttempt && !supervisor.hasConnected && !isRetryAfterTrust
+            && cause.allowsReconnect
         connectionState = state
         closeConnection()
         perform(supervisor.handle(.disconnected(cause)))
+        if retryAfterTrust, !isSessionActive, let favorite = sessionFavorite {
+            log.add("Connection failed after trusting the certificate, trying once more")
+            connect(to: favorite, password: sessionPassword, isRetryAfterTrust: true)
+        }
     }
 
     /// Remember channel and mute/deafen to restore them after
