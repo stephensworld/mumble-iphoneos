@@ -57,12 +57,19 @@ public enum UserMove {
 extension ServerState {
     /// Whether the own user may move `session` into `channelID`, as far as
     /// known: `false` only if the permissions say so, `nil` if unknown.
-    /// Moving others needs Move in their current channel; the own user only
-    /// needs to be in a different channel.
+    ///
+    /// Like the server: moving others needs Move in their current channel.
+    /// In the destination the server accepts Move of the own user *or* Enter
+    /// of the moved user; the latter is unknown to us, so the destination
+    /// does not restrict moving others. The own user needs Enter (or Move)
+    /// in the destination.
     public func canMove(_ session: UInt32, to channelID: UInt32) -> Bool? {
-        guard let user = users[session], channels[channelID] != nil else { return false }
+        guard let user = users[session], let target = channels[channelID] else { return false }
         if user.channelID == channelID { return false }
-        if session == ownSession { return true }
+        if session == ownSession {
+            guard let permissions = target.knownPermissions else { return nil }
+            return permissions.contains(.enter) || permissions.allowsMove
+        }
         guard let permissions = channels[user.channelID]?.knownPermissions else { return nil }
         return permissions.allowsMove
     }

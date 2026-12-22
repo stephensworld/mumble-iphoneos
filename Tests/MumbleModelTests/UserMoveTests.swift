@@ -48,8 +48,14 @@ struct UserMoveTests {
     }
 
     @Test func ownUserAndSameChannel() {
-        let state = loggedIn()
-        #expect(state.canMove(5, to: 1) == true, "own user joins")
+        var state = loggedIn()
+        #expect(state.canMove(5, to: 1) == nil, "own user, destination permissions unknown")
+        state.apply(permissions(1, 0x04))
+        #expect(state.canMove(5, to: 1) == true, "own user with Enter")
+        state.apply(permissions(1, 0x02))
+        #expect(state.canMove(5, to: 1) == false, "own user without Enter")
+        state.apply(permissions(1, 0x20))
+        #expect(state.canMove(5, to: 1) == true, "Move suffices")
         #expect(state.canMove(5, to: 0) == false, "already there")
         #expect(state.canMove(7, to: 1) == false, "already there")
         #expect(state.canMove(7, to: 99) == false, "unknown channel")
