@@ -131,6 +131,9 @@ final class AppModel {
     private var sessionTasks: [Task<Void, Never>] = []
     /// Start of the audio engine; source changes wait for it.
     private var audioStart: Task<Void, Never>?
+    /// Last switch of the playback source; each switch waits for the
+    /// previous one, so that an older client never replaces a newer one.
+    private var playbackSwitch: Task<Void, Never>?
     private var retryTask: Task<Void, Never>?
     private var connectTimeoutTask: Task<Void, Never>?
     /// App in the foreground (after `scenePhaseChanged`).
@@ -346,10 +349,13 @@ final class AppModel {
         // and activated once and the engine runs with input and output until
         // the session ends. Push-to-talk and voice activity only gate
         // sending; the running input keeps the app alive in the background.
+        // Ended meanwhile (e.g. while the microphone permission was asked
+        // for): `endSession` cancels this task and stops the engine.
         let start = Task {
             await previousAudio?.value
             let options = AppSettings.audioOptions
             let permitted = await VoiceAudioEngine.requestRecordPermission()
+            guard !Task.isCancelled, self.output === output else { return }
             if !permitted {
                 self.log.add("No microphone permission: receive only (Settings > Privacy > Microphone)")
                 self.audioError = String(localized: "No microphone permission")
@@ -368,6 +374,12 @@ final class AppModel {
                 } else {
                     try await output.start(playing: silence)
                 }
+                guard !Task.isCancelled, self.output === output else {
+                    // The session ended while starting: never leave an
+                    // engine running without a session.
+                    await output.stop()
+                    return
+                }
                 let recording = await output.isCapturing
                 self.microphoneAvailable = recording
                 if recording {
@@ -379,6 +391,7 @@ final class AppModel {
                     if permitted, let message = await output.lastError { self.audioError = message }
                 }
             } catch {
+                guard self.output === output else { return }
                 self.audioError = error.localizedDescription
                 self.log.add("Audio failed to start: \(error.localizedDescription)")
             }
@@ -409,7 +422,10 @@ final class AppModel {
         isAudioSuspended = false
         hardwareButtons.update(enabled: false, title: "", subtitle: nil)
         systemPushToTalk.sessionEnded()
+        audioStart?.cancel()
         audioStart = nil
+        playbackSwitch?.cancel()
+        playbackSwitch = nil
         if let output {
             self.output = nil
             Task {
@@ -468,8 +484,11 @@ final class AppModel {
             // Only after the engine has started, otherwise start() would
             // overwrite the new source.
             let started = audioStart
-            Task {
+            let previous = playbackSwitch
+            playbackSwitch = Task {
+                await previous?.value
                 await started?.value
+                guard !Task.isCancelled, self.client === client, self.output === output else { return }
                 await output.replacePlayback(with: client.voiceFrames)
             }
         }
