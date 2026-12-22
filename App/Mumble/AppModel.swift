@@ -1043,6 +1043,9 @@ final class AppModel {
             } else if let own = server.ownUser?.channelID, to == own || from == own {
                 playSound(to == own ? .userJoined : .userLeft)
             }
+        case .userLeft(let session, _, _, _):
+            // Its player in the engine is no longer needed.
+            if let output { Task { await output.removeSpeaker(session) } }
         case .userJoined(let session):
             if session != server.ownSession, server.users[session]?.channelID == server.ownUser?.channelID {
                 playSound(.userJoined)
