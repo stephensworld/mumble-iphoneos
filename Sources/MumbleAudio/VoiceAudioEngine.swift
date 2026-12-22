@@ -1281,11 +1281,18 @@ extension CaptureError: LocalizedError {
 final class CapturePipeline: @unchecked Sendable {
     private let capacity: Int
     private let storage: UnsafeMutablePointer<Float>
+    /// Copy of the ring buffer's content, only used on `queue` (allocated
+    /// once, so that the lock is held only for copying).
+    private let scratch: UnsafeMutablePointer<Float>
     private let lock: UnsafeMutablePointer<os_unfair_lock>
     // Protected by `lock`.
     private var readIndex = 0
     private var count = 0
-    private var dropped = 0
+    /// Discarded blocks (lock taken or buffer full).
+    private(set) var dropped = 0
+    /// Blocks discarded because the lock was taken; only touched by the
+    /// writing thread and added to `dropped` on its next successful write.
+    private var missedLocks = 0
 
     private let queue = DispatchQueue(label: "MumbleAudio.capture", qos: .userInteractive)
     private var timer: (any DispatchSourceTimer)?
@@ -1298,6 +1305,8 @@ final class CapturePipeline: @unchecked Sendable {
         capacity = max(4_096, Int(inputSampleRate))   // 1 s
         storage = .allocate(capacity: capacity)
         storage.initialize(repeating: 0, count: capacity)
+        scratch = .allocate(capacity: capacity)
+        scratch.initialize(repeating: 0, count: capacity)
         lock = .allocate(capacity: 1)
         lock.initialize(to: os_unfair_lock())
         self.handler = handler
@@ -1305,6 +1314,7 @@ final class CapturePipeline: @unchecked Sendable {
               let output = AVAudioFormat(standardFormatWithSampleRate: Double(MumbleAudioFormat.sampleRate), channels: 1)
         else {
             storage.deallocate()
+            scratch.deallocate()
             lock.deallocate()
             throw CaptureError.converterUnavailable
         }
@@ -1315,6 +1325,7 @@ final class CapturePipeline: @unchecked Sendable {
         } else {
             guard let converter = AVAudioConverter(from: input, to: output) else {
                 storage.deallocate()
+                scratch.deallocate()
                 lock.deallocate()
                 throw CaptureError.converterUnavailable
             }
@@ -1325,6 +1336,7 @@ final class CapturePipeline: @unchecked Sendable {
 
     deinit {
         storage.deallocate()
+        scratch.deallocate()
         lock.deallocate()
     }
 
@@ -1348,16 +1360,23 @@ final class CapturePipeline: @unchecked Sendable {
 
     // MARK: Real-time side
 
-    /// Copies samples into the ring buffer; never waits.
-    private func write(_ source: UnsafePointer<Float>, frames: Int) {
+    /// Copies `frames` samples, `stride` apart, into the ring buffer with
+    /// one lock per callback; never waits and never allocates.
+    func write(_ source: UnsafePointer<Float>, frames: Int, stride: Int = 1) {
         guard os_unfair_lock_trylock(lock) else {
-            dropped &+= 1
+            missedLocks &+= 1
             return
+        }
+        if missedLocks > 0 {
+            dropped &+= missedLocks
+            missedLocks = 0
         }
         let n = min(frames, capacity - count)
         var writeIndex = (readIndex + count) % capacity
-        for i in 0..<n {
-            storage[writeIndex] = source[i]
+        var sourceIndex = 0
+        for _ in 0..<n {
+            storage[writeIndex] = source[sourceIndex]
+            sourceIndex += stride
             writeIndex += 1
             if writeIndex == capacity { writeIndex = 0 }
         }
@@ -1372,16 +1391,9 @@ final class CapturePipeline: @unchecked Sendable {
         { [self] _, frameCount, audioBufferList in
             let buffers = UnsafeMutableAudioBufferListPointer(UnsafeMutablePointer(mutating: audioBufferList))
             guard let first = buffers.first, let data = first.mData else { return noErr }
+            // Interleaved: only channel 0, without an intermediate buffer.
             let channels = max(1, Int(first.mNumberChannels))
-            let samples = data.assumingMemoryBound(to: Float.self)
-            if channels == 1 {
-                self.write(samples, frames: Int(frameCount))
-            } else {
-                // Interleaved: only channel 0, without an intermediate buffer.
-                for frame in 0..<Int(frameCount) {
-                    self.write(samples + frame * channels, frames: 1)
-                }
-            }
+            self.write(data.assumingMemoryBound(to: Float.self), frames: Int(frameCount), stride: channels)
             return noErr
         }
     }
@@ -1390,25 +1402,28 @@ final class CapturePipeline: @unchecked Sendable {
     func makeTapBlock() -> AVAudioNodeTapBlock {
         { [weak self] buffer, _ in
             guard let self, let channel = buffer.floatChannelData?[0] else { return }
-            let stride = buffer.stride
-            if stride == 1 {
-                self.write(channel, frames: Int(buffer.frameLength))
-            } else {
-                for frame in 0..<Int(buffer.frameLength) { self.write(channel + frame * stride, frames: 1) }
-            }
+            self.write(channel, frames: Int(buffer.frameLength), stride: max(1, buffer.stride))
         }
     }
 
     // MARK: Queue side
 
-    private func drain() {
+    /// Takes everything out of the ring buffer (copied into `scratch` while
+    /// the lock is held, without allocating). Only on `queue`.
+    func takeSamples() -> [Float] {
         os_unfair_lock_lock(lock)
         let available = count
-        var samples = [Float](repeating: 0, count: available)
-        for i in 0..<available { samples[i] = storage[(readIndex + i) % capacity] }
+        let first = min(available, capacity - readIndex)
+        scratch.update(from: storage + readIndex, count: first)
+        if available > first { (scratch + first).update(from: storage, count: available - first) }
         readIndex = (readIndex + available) % capacity
         count = 0
         os_unfair_lock_unlock(lock)
+        return Array(UnsafeBufferPointer(start: scratch, count: available))
+    }
+
+    private func drain() {
+        let samples = takeSamples()
         guard !samples.isEmpty else { return }
 
         guard let converter else {
