@@ -76,13 +76,18 @@ public enum AudioRecovery: Sendable, Equatable {
 
 /// Limits automatic restarts of the engine, so that a restart that itself
 /// causes the next configuration change cannot turn into a loop.
+///
+/// Once `maximumBurst` restarts happened within `window`, the limiter gives
+/// up and refuses every further request until `reset()` (start, foreground,
+/// manual restart, setting change). Without that, a restart that never
+/// sticks would be retried in a new burst every `window`.
 public struct AudioRestartLimiter: Sendable {
     public enum Verdict: Sendable, Equatable {
         case allowed
         /// Less than `minimumInterval` since the last restart.
         case tooSoon
-        /// Too many restarts within `window`; `isFirstRefusal` is true once
-        /// per burst (for reporting).
+        /// Too many restarts within `window`; refused until `reset()`.
+        /// `isFirstRefusal` is true once (for reporting).
         case exhausted(isFirstRefusal: Bool)
     }
 
@@ -91,6 +96,8 @@ public struct AudioRestartLimiter: Sendable {
     public var window: Duration
     private var restarts: [ContinuousClock.Instant] = []
     private var reported = false
+    /// Gave up; only `reset()` allows restarts again.
+    public private(set) var isExhausted = false
 
     public init(minimumInterval: Duration = .seconds(1), maximumBurst: Int = 3, window: Duration = .seconds(10)) {
         self.minimumInterval = minimumInterval
@@ -100,16 +107,21 @@ public struct AudioRestartLimiter: Sendable {
 
     /// Asks for a restart at `now` and records it if it is allowed.
     public mutating func request(at now: ContinuousClock.Instant) -> Verdict {
+        if isExhausted { return refuse() }
         restarts.removeAll { now - $0 > window }
-        if restarts.isEmpty { reported = false }
         if let last = restarts.last, now - last < minimumInterval { return .tooSoon }
         guard restarts.count < maximumBurst else {
-            let first = !reported
-            reported = true
-            return .exhausted(isFirstRefusal: first)
+            isExhausted = true
+            return refuse()
         }
         restarts.append(now)
         return .allowed
+    }
+
+    private mutating func refuse() -> Verdict {
+        let first = !reported
+        reported = true
+        return .exhausted(isFirstRefusal: first)
     }
 
     /// Earliest time at which the minimum interval allows the next restart.
@@ -121,5 +133,6 @@ public struct AudioRestartLimiter: Sendable {
     public mutating func reset() {
         restarts.removeAll()
         reported = false
+        isExhausted = false
     }
 }

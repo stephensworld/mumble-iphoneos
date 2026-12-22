@@ -423,6 +423,8 @@ public actor VoiceAudioEngine {
     /// audio is restarted completely. Returns what was done.
     @discardableResult
     public func applicationChangedPhase(isForeground: Bool) -> AudioRecovery {
+        // The limit holds until the foreground (see the refusal message).
+        if isForeground { limiter.reset() }
         let action = AudioRecovery.decide(trigger: isForeground ? .foreground : .background, isNeeded: isNeeded,
                                           isInterrupted: interrupted, isEngineRunning: engine.isRunning)
         switch action {
@@ -1147,6 +1149,11 @@ public actor VoiceAudioEngine {
             if action == .activateAndRestart {
                 resumed = (try? resumeAfterInterruption()) != nil && engine.isRunning
             }
+            // Not resumed: the session stays inactive, so nothing restarts
+            // by itself (voice frames, configuration changes) until the
+            // foreground or a manual restart; a restart in place would fail
+            // or run without a session.
+            interrupted = !resumed && isNeeded
             eventContinuation.yield(.interruptionEnded(resumed: resumed))
         }
     }

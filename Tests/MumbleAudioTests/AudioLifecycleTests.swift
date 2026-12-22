@@ -90,17 +90,30 @@ struct AudioRestartLimiterTests {
         #expect(limiter.request(at: start + .seconds(6)) == .exhausted(isFirstRefusal: false))
     }
 
-    @Test func recoversAfterTheWindowAndOnReset() {
+    @Test func spreadOutRestartsAreAllowed() {
+        var limiter = AudioRestartLimiter(minimumInterval: .seconds(1), maximumBurst: 2, window: .seconds(10))
+        let start = ContinuousClock.now
+        #expect(limiter.request(at: start) == .allowed)
+        #expect(limiter.request(at: start + .seconds(2)) == .allowed)
+        // The first restart is older than the window: no burst.
+        #expect(limiter.request(at: start + .seconds(13)) == .allowed)
+        #expect(!limiter.isExhausted)
+    }
+
+    @Test func staysExhaustedUntilReset() {
         var limiter = AudioRestartLimiter(minimumInterval: .seconds(1), maximumBurst: 2, window: .seconds(10))
         let start = ContinuousClock.now
         #expect(limiter.request(at: start) == .allowed)
         #expect(limiter.request(at: start + .seconds(2)) == .allowed)
         #expect(limiter.request(at: start + .seconds(4)) == .exhausted(isFirstRefusal: true))
-        // All restarts are older than the window: allowed and reported anew.
-        #expect(limiter.request(at: start + .seconds(20)) == .allowed)
-        #expect(limiter.request(at: start + .seconds(22)) == .allowed)
-        #expect(limiter.request(at: start + .seconds(24)) == .exhausted(isFirstRefusal: true))
+        #expect(limiter.isExhausted)
+        // No new burst after the window: given up until reset.
+        #expect(limiter.request(at: start + .seconds(20)) == .exhausted(isFirstRefusal: false))
+        #expect(limiter.request(at: start + .seconds(60)) == .exhausted(isFirstRefusal: false))
         limiter.reset()
-        #expect(limiter.request(at: start + .seconds(25)) == .allowed)
+        #expect(!limiter.isExhausted)
+        #expect(limiter.request(at: start + .seconds(61)) == .allowed)
+        #expect(limiter.request(at: start + .seconds(63)) == .allowed)
+        #expect(limiter.request(at: start + .seconds(65)) == .exhausted(isFirstRefusal: true))
     }
 }
