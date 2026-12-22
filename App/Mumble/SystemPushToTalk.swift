@@ -26,6 +26,9 @@ final class SystemPushToTalk: NSObject {
     private var manager: PTChannelManager?
     private var isSystemTransmitting = false
     private var pendingJoinName: String?
+    /// Leaves requested by the app itself whose confirmation has not
+    /// arrived yet; they must not end a session started meanwhile.
+    private var pendingOwnLeaves = 0
     /// Fixed identifier of the one channel of this app.
     private let channelUUID: UUID = {
         let key = "systemPushToTalkChannel"
@@ -47,6 +50,7 @@ final class SystemPushToTalk: NSObject {
                 let manager = try await PTChannelManager.channelManager(delegate: self, restorationDelegate: self)
                 self.manager = manager
                 if manager.activeChannelUUID != nil, !model.isSessionActive {
+                    pendingOwnLeaves += 1
                     manager.leaveChannel(channelUUID: channelUUID)
                 }
                 if let name = pendingJoinName {
@@ -73,6 +77,7 @@ final class SystemPushToTalk: NSObject {
     func sessionEnded() {
         pendingJoinName = nil
         guard let manager, manager.activeChannelUUID != nil else { return }
+        pendingOwnLeaves += 1
         manager.leaveChannel(channelUUID: channelUUID)
     }
 
@@ -94,11 +99,22 @@ final class SystemPushToTalk: NSObject {
         model.setPushToTalk(false, source: .system)
     }
 
-    fileprivate func left() {
+    fileprivate func left(requestedByApp: Bool) {
         isSystemTransmitting = false
         model.setPushToTalk(false, source: .system)
+        // Confirmation of a leave the app asked for (possibly arriving after
+        // the next session started): nothing else to do.
+        if pendingOwnLeaves > 0 {
+            pendingOwnLeaves -= 1
+            return
+        }
+        if requestedByApp { return }
         // Left via the system display: end the session.
         if model.isSessionActive { model.disconnect() }
+    }
+
+    fileprivate func failedToLeave() {
+        if pendingOwnLeaves > 0 { pendingOwnLeaves -= 1 }
     }
 }
 
@@ -110,9 +126,10 @@ extension SystemPushToTalk: PTChannelManagerDelegate {
 
     nonisolated func channelManager(_ channelManager: PTChannelManager, didLeaveChannel channelUUID: UUID,
                                     reason: PTChannelLeaveReason) {
+        let programmatic = reason == .developerRequest
         Task { @MainActor in
             self.model.log.add("System push-to-talk: channel left")
-            self.left()
+            self.left(requestedByApp: programmatic)
         }
     }
 
@@ -154,6 +171,15 @@ extension SystemPushToTalk: PTChannelManagerDelegate {
                                     error: any Error) {
         let text = error.localizedDescription
         Task { @MainActor in self.model.log.add("System push-to-talk: joining failed: \(text)") }
+    }
+
+    nonisolated func channelManager(_ channelManager: PTChannelManager, failedToLeaveChannel channelUUID: UUID,
+                                    error: any Error) {
+        let text = error.localizedDescription
+        Task { @MainActor in
+            self.model.log.add("System push-to-talk: leaving failed: \(text)")
+            self.failedToLeave()
+        }
     }
 
     nonisolated func channelManager(_ channelManager: PTChannelManager,
