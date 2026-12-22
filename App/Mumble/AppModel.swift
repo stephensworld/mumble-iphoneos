@@ -56,6 +56,9 @@ final class AppModel {
     /// Changes when known permissions became invalid (new connection, the
     /// server flushed them); views ask for the ones they need again.
     private(set) var permissionsGeneration = 0
+    /// Changes with every new connection: session numbers of users are only
+    /// valid within one connection.
+    private(set) var connectionGeneration = 0
     /// Last move of another user that the server has not confirmed yet.
     private var pendingMove: (session: UInt32, name: String, channel: UInt32, date: Date)?
     let log = AppLog()
@@ -456,6 +459,7 @@ final class AppModel {
         guard let favorite = sessionFavorite else { return }
         connectionPath = networkPath
         connectionState = .connecting
+        connectionGeneration += 1
         if attempt > 0 { log.add("Reconnecting (attempt \(attempt))") }
 
         var configuration = ClientConfiguration(

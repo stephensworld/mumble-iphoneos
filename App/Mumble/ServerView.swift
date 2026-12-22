@@ -67,7 +67,7 @@ struct ServerView: View {
                                 }
                                 .accessibilityActions {
                                     if !isSelf && mayMove {
-                                        Button("Move to…") { moveCandidate = UserSelection(id: user.session) }
+                                        Button("Move to…") { moveCandidate = UserSelection(id: user.session, name: user.name) }
                                         if !inOwnChannel {
                                             Button("Move to My Channel") { model.moveToOwnChannel(user.session) }
                                         }
@@ -84,7 +84,7 @@ struct ServerView: View {
                                         Button { openChat(.users([user.session])) } label: {
                                             Label("Private Message", systemImage: "envelope")
                                         }
-                                        Button { moveCandidate = UserSelection(id: user.session) } label: {
+                                        Button { moveCandidate = UserSelection(id: user.session, name: user.name) } label: {
                                             Label("Move to…", systemImage: "arrow.up.and.down.and.arrow.left.and.right")
                                         }
                                         .disabled(!mayMove)
@@ -138,7 +138,9 @@ struct ServerView: View {
         .navigationDestination(isPresented: $showChat) { ChatView(target: chatTarget) }
         .sheet(isPresented: $showSettings) { SettingsView() }
         .sheet(item: $infoChannel) { selection in ChannelInfoView(channelID: selection.id) }
-        .sheet(item: $moveCandidate) { selection in MoveUserView(session: selection.id) }
+        .sheet(item: $moveCandidate) { selection in MoveUserView(session: selection.id, name: selection.name) }
+        // The session numbers of the old connection are no longer valid.
+        .onChange(of: model.connectionGeneration) { moveCandidate = nil }
         .alert("Cannot Move",
                isPresented: Binding(get: { model.moveError != nil }, set: { if !$0 { model.moveError = nil } })) {
             Button("OK", role: .cancel) { model.moveError = nil }
@@ -171,6 +173,7 @@ struct ServerView: View {
     /// User for the move sheet.
     struct UserSelection: Identifiable {
         let id: UInt32
+        let name: String
     }
 
     /// Channels with other users in them.

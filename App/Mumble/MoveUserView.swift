@@ -21,11 +21,18 @@ struct MoveUserView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     let session: UInt32
+    /// Name when the sheet was opened; a different user with the same
+    /// session number is not moved.
+    let name: String
+
+    private var user: User? {
+        model.server.users[session].flatMap { $0.name == name ? $0 : nil }
+    }
 
     var body: some View {
         NavigationStack {
             List {
-                if let user = model.server.users[session], let tree = model.server.tree() {
+                if let user, let tree = model.server.tree() {
                     Section {
                         ForEach(Self.channels(in: tree), id: \.channel.id) { entry in
                             row(entry.channel, depth: entry.depth, user: user)
@@ -45,8 +52,11 @@ struct MoveUserView: View {
                     Button("Cancel") { dismiss() }
                 }
             }
+            .onChange(of: user == nil) { _, left in
+                if left { dismiss() }
+            }
             .task(id: model.permissionsGeneration) {
-                if let channel = model.server.users[session]?.channelID { model.requestPermissions(in: channel) }
+                if let channel = user?.channelID { model.requestPermissions(in: channel) }
             }
         }
         .presentationDetents([.medium, .large])
