@@ -1051,8 +1051,8 @@ final class AppModel {
                 playSound(.userJoined)
             }
         case .permissionDenied(let denied):
-            let reason = denied.hasReason ? denied.reason : "\(denied.type)"
-            log.add("Not allowed: \(reason)")
+            let reason = PermissionDenial.describe(denied, in: server)
+            log.add("Not allowed (\(denied.type)): \(reason)")
             if let pending = pendingMove, Date().timeIntervalSince(pending.date) < 10,
                UserMove.isMoveDenial(denied) {
                 pendingMove = nil

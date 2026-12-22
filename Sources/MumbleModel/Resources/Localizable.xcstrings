@@ -1,6 +1,16 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "A client certificate is required" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dafür ist ein Client-Zertifikat nötig"
+          }
+        }
+      }
+    },
     "Address invalid" : {
       "localizations" : {
         "de" : {
@@ -21,6 +31,16 @@
         }
       }
     },
+    "Ban" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bannen"
+          }
+        }
+      }
+    },
     "Channel %@" : {
       "comment" : "Name of a channel without a name; the argument is the channel ID.",
       "localizations" : {
@@ -32,12 +52,132 @@
         }
       }
     },
+    "Channel %@ is full" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kanal %@ ist voll"
+          }
+        }
+      }
+    },
+    "Channels nested too deeply" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kanäle zu tief verschachtelt"
+          }
+        }
+      }
+    },
+    "Denied by the server" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vom Server abgelehnt"
+          }
+        }
+      }
+    },
+    "Enter" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Betreten"
+          }
+        }
+      }
+    },
+    "Invalid channel name" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ungültiger Kanalname"
+          }
+        }
+      }
+    },
     "Invalid port %@ in the mumble:// link." : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ungültiger Port %@ im mumble://-Link."
+          }
+        }
+      }
+    },
+    "Invalid user name" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ungültiger Benutzername"
+          }
+        }
+      }
+    },
+    "Kick" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rauswerfen"
+          }
+        }
+      }
+    },
+    "Link channel" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kanal verknüpfen"
+          }
+        }
+      }
+    },
+    "Listen" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zuhören"
+          }
+        }
+      }
+    },
+    "Listening to too many channels" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zu vielen Kanälen zugehört"
+          }
+        }
+      }
+    },
+    "Make channel" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kanal erstellen"
+          }
+        }
+      }
+    },
+    "Make temporary channel" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Temporären Kanal erstellen"
           }
         }
       }
@@ -53,12 +193,82 @@
         }
       }
     },
+    "Message too long" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nachricht zu lang"
+          }
+        }
+      }
+    },
+    "Move" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verschieben"
+          }
+        }
+      }
+    },
+    "Mute/Deafen" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stumm-/Taubschalten"
+          }
+        }
+      }
+    },
+    "No “%@” permission" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keine Berechtigung „%@“"
+          }
+        }
+      }
+    },
+    "No “%@” permission in %@" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keine Berechtigung „%1$@“ in %2$@"
+          }
+        }
+      }
+    },
     "Not a valid mumble:// link." : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Kein gültiger mumble://-Link."
+          }
+        }
+      }
+    },
+    "Not possible for the SuperUser" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Für den SuperUser nicht möglich"
+          }
+        }
+      }
+    },
+    "Not possible in a temporary channel" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In einem temporären Kanal nicht möglich"
           }
         }
       }
@@ -73,6 +283,36 @@
         }
       }
     },
+    "Register self" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Selbst registrieren"
+          }
+        }
+      }
+    },
+    "Register user" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Benutzer registrieren"
+          }
+        }
+      }
+    },
+    "Reset user content" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Benutzerinhalte zurücksetzen"
+          }
+        }
+      }
+    },
     "Session %@" : {
       "comment" : "Sender name of a chat message from a user whose name is unknown; the argument is the session number.",
       "localizations" : {
@@ -80,6 +320,66 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Sitzung %@"
+          }
+        }
+      }
+    },
+    "Speak" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sprechen"
+          }
+        }
+      }
+    },
+    "Text message" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Textnachricht"
+          }
+        }
+      }
+    },
+    "The channel is full" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Kanal ist voll"
+          }
+        }
+      }
+    },
+    "Too many channels on the server" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zu viele Kanäle auf dem Server"
+          }
+        }
+      }
+    },
+    "Too many listeners in the channel" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zu viele Zuhörer im Kanal"
+          }
+        }
+      }
+    },
+    "Traverse" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Durchqueren"
           }
         }
       }
@@ -100,6 +400,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Benutzername zu lang"
+          }
+        }
+      }
+    },
+    "Whisper" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Flüstern"
+          }
+        }
+      }
+    },
+    "Write ACL" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ACL schreiben"
           }
         }
       }
