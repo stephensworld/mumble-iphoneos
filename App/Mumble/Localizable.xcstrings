@@ -365,6 +365,26 @@
         }
       }
     },
+    "Certificate Required" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zertifikat erforderlich"
+          }
+        }
+      }
+    },
+    "Certificate Settings" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zertifikat-Einstellungen"
+          }
+        }
+      }
+    },
     "Certificates" : {
       "localizations" : {
         "de" : {
@@ -573,6 +593,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Protokoll kopieren"
+          }
+        }
+      }
+    },
+    "Create Certificate and Reconnect" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zertifikat erstellen und neu verbinden"
+          }
+        }
+      }
+    },
+    "Creating certificate…" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zertifikat wird erstellt …"
           }
         }
       }
@@ -2043,6 +2083,26 @@
         }
       }
     },
+    "Registered" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Registriert"
+          }
+        }
+      }
+    },
+    "Registration Failed" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Registrieren fehlgeschlagen"
+          }
+        }
+      }
+    },
     "Remove as Default" : {
       "localizations" : {
         "de" : {
@@ -2476,6 +2536,16 @@
         }
       }
     },
+    "The server only registers users who connect with a client certificate. You are connected without one. Create a certificate for this server and reconnect, then register again." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Server registriert nur Benutzer, die sich mit einem Client-Zertifikat verbinden. Du bist ohne Zertifikat verbunden. Erstelle ein Zertifikat für diesen Server und verbinde neu, dann registriere dich erneut."
+          }
+        }
+      }
+    },
     "The user has left the server." : {
       "localizations" : {
         "de" : {
@@ -2877,6 +2947,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Falsches Passwort."
+          }
+        }
+      }
+    },
+    "You are now registered on this server. Keep a backup of your certificate: the server recognizes you by it." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Du bist jetzt auf diesem Server registriert. Sichere dein Zertifikat: Der Server erkennt dich daran."
           }
         }
       }

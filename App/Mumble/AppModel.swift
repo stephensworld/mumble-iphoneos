@@ -53,6 +53,10 @@ final class AppModel {
     var linkError: String?
     /// Failed move of another user, for an alert.
     var moveError: String?
+    /// Result of "Register" for an alert.
+    var registrationOutcome: SelfRegistration.Outcome?
+    /// A certificate is being generated for registering.
+    private(set) var isCreatingCertificate = false
     /// Changes when known permissions became invalid (new connection, the
     /// server flushed them); views ask for the ones they need again.
     private(set) var permissionsGeneration = 0
@@ -166,6 +170,8 @@ final class AppModel {
     private var sessionFavorite: ServerFavorite?
     private var sessionPassword: String?
     private var sessionIdentity: StoredIdentity?
+    /// Time of the last own registration request, until the answer.
+    private var registrationRequested: Date?
     /// Channel and mute/deafen before the connection loss, restored after
     /// reconnecting.
     private var restoreState: (channelID: UInt32, muted: Bool, deafened: Bool, mutedBeforeDeaf: Bool)?
@@ -528,6 +534,7 @@ final class AppModel {
             for await snapshot in await client.session.snapshots() {
                 guard self.client === client else { return }
                 self.server = snapshot
+                self.checkRegistration()
             }
         })
         tasks.append(Task {
@@ -833,12 +840,69 @@ final class AppModel {
         Task { try? await client.requestChannelDescription(channel.id) }
     }
 
-    /// Registers the own user with the current certificate.
+    /// Registers the own user with the current certificate. Without one,
+    /// nothing is sent: the server would refuse.
     func registerSelf() {
         guard let client else { return }
+        if let outcome = SelfRegistration.check(hasCertificate: sessionIdentity != nil) {
+            log.add("Registering not possible: no client certificate")
+            registrationOutcome = outcome
+            return
+        }
         log.add("Registering \(server.ownUser?.name ?? "")")
+        registrationRequested = Date()
         Task {
-            do { try await client.registerSelf() } catch { self.log.add("Registering failed: \(error)") }
+            do {
+                try await client.registerSelf()
+            } catch {
+                self.log.add("Registering failed: \(error)")
+                self.registrationRequested = nil
+                self.registrationOutcome = .denied(error.localizedDescription)
+            }
+        }
+    }
+
+    private var isRegistrationPending: Bool {
+        guard let requested = registrationRequested else { return false }
+        return Date().timeIntervalSince(requested) < SelfRegistration.answerTimeout
+    }
+
+    private func checkRegistration() {
+        guard let outcome = SelfRegistration.outcome(isPending: isRegistrationPending, in: server) else { return }
+        registrationRequested = nil
+        log.add("Registered as \(server.ownUser?.name ?? "")")
+        registrationOutcome = outcome
+    }
+
+    /// Generates a client certificate for the own user name, uses it for
+    /// the current server and reconnects; then "Register" works.
+    /// - Parameter attach: stores the certificate with the server entry.
+    func createCertificateAndReconnect(attach: @escaping (ServerFavorite, String) -> Void) {
+        guard !isCreatingCertificate, let favorite = sessionFavorite else { return }
+        let name = server.ownUser?.name ?? favorite.username
+        isCreatingCertificate = true
+        Task {
+            // Key generation takes a moment; not on the main actor.
+            let result = await Task.detached(priority: .userInitiated) {
+                Result { try IdentityKeychain.generate(commonName: name) }
+            }.value
+            self.isCreatingCertificate = false
+            switch result {
+            case .success(let identity):
+                self.log.add("Certificate generated: \(identity.info.displayName) (\(identity.info.sha1Fingerprint))")
+                var updated = favorite
+                updated.certificateHash = identity.id
+                attach(favorite, identity.id)
+                if AppSettings.defaultCertificateHash == nil {
+                    UserDefaults.standard.set(identity.id, forKey: AppSettings.Key.defaultCertificate)
+                }
+                let password = self.sessionPassword
+                self.disconnect()
+                self.connect(to: updated, password: password)
+            case .failure(let error):
+                self.log.add("Generating certificate failed: \(error)")
+                self.registrationOutcome = .denied(String(localized: "Generating failed: \(String(describing: error))"))
+            }
         }
     }
 
@@ -1091,6 +1155,11 @@ final class AppModel {
         case .permissionDenied(let denied):
             let reason = PermissionDenial.describe(denied, in: server)
             log.add("Not allowed (\(denied.type)): \(reason)")
+            if let outcome = SelfRegistration.outcome(of: denied, isPending: isRegistrationPending, in: server) {
+                registrationRequested = nil
+                registrationOutcome = outcome
+                return
+            }
             if let pending = pendingMove, Date().timeIntervalSince(pending.date) < 10,
                UserMove.isMoveDenial(denied) {
                 pendingMove = nil

@@ -2,11 +2,13 @@
 // SPDX-License-Identifier: BSD-3-Clause
 
 import MumbleKit
+import SwiftData
 import SwiftUI
 
 /// Channel tree with users; tapping a channel moves into it.
 struct ServerView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.modelContext) private var context
     @State private var showSettings = false
     @State private var showChat = false
     @State private var chatTarget: TextMessageTarget?
@@ -147,11 +149,65 @@ struct ServerView: View {
         } message: {
             Text(model.moveError ?? "")
         }
+        .alert(registrationTitle,
+               isPresented: Binding(get: { model.registrationOutcome != nil },
+                                    set: { if !$0 { model.registrationOutcome = nil } })) {
+            if model.registrationOutcome == .needsCertificate {
+                Button("Create Certificate and Reconnect") {
+                    model.registrationOutcome = nil
+                    model.createCertificateAndReconnect(attach: attachCertificate)
+                }
+                Button("Certificate Settings") {
+                    model.registrationOutcome = nil
+                    showSettings = true
+                }
+                Button("Cancel", role: .cancel) { model.registrationOutcome = nil }
+            } else {
+                Button("OK", role: .cancel) { model.registrationOutcome = nil }
+            }
+        } message: {
+            Text(registrationMessage)
+        }
         .task(id: PermissionRequest(channels: userChannelIDs, generation: model.permissionsGeneration)) {
             // Permissions for moving others are checked in their current
             // channel; asked again after a reconnect or a flush.
             for id in userChannelIDs { model.requestPermissions(in: id) }
         }
+    }
+
+    private var registrationTitle: String {
+        switch model.registrationOutcome {
+        case .needsCertificate: String(localized: "Certificate Required")
+        case .registered: String(localized: "Registered")
+        case .denied, nil: String(localized: "Registration Failed")
+        }
+    }
+
+    private var registrationMessage: String {
+        switch model.registrationOutcome {
+        case .needsCertificate:
+            String(localized: "The server only registers users who connect with a client certificate. You are connected without one. Create a certificate for this server and reconnect, then register again.")
+        case .registered:
+            String(localized: "You are now registered on this server. Keep a backup of your certificate: the server recognizes you by it.")
+        case .denied(let reason):
+            reason
+        case nil:
+            ""
+        }
+    }
+
+    /// Stores a newly created certificate with the server entry that is
+    /// connected.
+    private func attachCertificate(_ favorite: ServerFavorite, _ hash: String) {
+        let entries = (try? context.fetch(FetchDescriptor<FavoriteServer>())) ?? []
+        let key = favorite.normalized()
+        for entry in entries {
+            let value = entry.value.normalized()
+            if value.host == key.host, value.port == key.port, value.username == key.username {
+                entry.certificateHash = hash
+            }
+        }
+        try? context.save()
     }
 
     private func openChat(_ target: TextMessageTarget?) {
@@ -244,6 +300,10 @@ private struct StatusRow: View {
                     .opacity(talking.isEmpty ? 0 : 1)
                     .accessibilityHidden(talking.isEmpty)
                     .transaction { $0.animation = nil }
+            }
+            if model.isCreatingCertificate {
+                Label("Creating certificate…", systemImage: "person.badge.key")
+                    .font(.subheadline)
             }
             if let error = model.audioError {
                 Text("Audio: \(error)")
