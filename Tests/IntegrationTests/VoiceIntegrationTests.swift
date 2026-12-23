@@ -147,6 +147,8 @@ struct VoiceIntegrationTests {
         #expect(result.ownTalking)
         #expect(await listener.voiceStatus().udpPacketsReceived >= 45)
         #expect(await listener.voiceStatus().tunnelPacketsReceived == 0)
+        // The talking indicator ends after its hangover.
+        try await Task.sleep(for: .milliseconds(600))
         #expect(await speaker.session.state.users[speakerSession]?.isTalking == false)
 
         await speaker.disconnect()

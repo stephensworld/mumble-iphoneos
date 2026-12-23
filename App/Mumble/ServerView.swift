@@ -232,11 +232,18 @@ private struct StatusRow: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
-            let talking = model.server.talkingUsers.map(\.name)
-            if !talking.isEmpty {
-                Label(talking.joined(separator: ", "), systemImage: "waveform")
+            if model.connectionState == .connected {
+                // Always there while connected, so that the card keeps its
+                // height when someone starts or stops talking.
+                let talking = model.server.talkingUsers.map(\.name)
+                Label(talking.isEmpty ? " " : talking.joined(separator: ", "), systemImage: "waveform")
                     .foregroundStyle(.green)
                     .font(.subheadline)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .opacity(talking.isEmpty ? 0 : 1)
+                    .accessibilityHidden(talking.isEmpty)
+                    .transaction { $0.animation = nil }
             }
             if let error = model.audioError {
                 Text("Audio: \(error)")

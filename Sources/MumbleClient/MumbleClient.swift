@@ -152,6 +152,9 @@ public actor MumbleClient {
     private var lastReceived = ContinuousClock.now
     /// Own mute state before "self-deafened".
     private var mutedBeforeDeaf = false
+    /// Keeps talking indicators a moment after the end of speech.
+    private var talkHangover = TalkHangover()
+    private var talkEndTask: Task<Void, Never>?
 
     /// - Parameter makeDatagramTransport: fresh UDP transport for a new
     ///   attempt after UDP could not be opened.
@@ -235,6 +238,9 @@ public actor MumbleClient {
         transmitter.close()
         pingTask?.cancel()
         watchdogTask?.cancel()
+        talkEndTask?.cancel()
+        talkEndTask = nil
+        talkHangover.reset()
         for task in tasks { task.cancel() }
         tasks.removeAll()
         await control.close()
@@ -441,9 +447,9 @@ public actor MumbleClient {
         tasks.append(Task {
             for await packet in voice.audio { await receiver.receive(packet) }
         })
-        tasks.append(Task {
+        tasks.append(Task { [weak self] in
             for await change in receiver.talkStateChanges {
-                await session.setTalking(change.session, change.isTalking, context: change.context)
+                await self?.talkStateChanged(change.session, change.isTalking, context: change.context)
             }
         })
         tasks.append(Task {
@@ -457,12 +463,46 @@ public actor MumbleClient {
                 if path != .none { transmitter.setUsesTunnel(path == .tunnel) }
             }
         })
-        tasks.append(Task {
+        tasks.append(Task { [weak self] in
             for await active in transmitter.transmitStates {
                 guard let own = await session.state.ownSession else { continue }
-                await session.setTalking(own, active, context: AudioContext.normal)
+                await self?.talkStateChanged(own, active, context: AudioContext.normal)
             }
         })
+    }
+
+    /// Shows a start of talking at once; an end only after the hangover,
+    /// unless talking starts again before.
+    private func talkStateChanged(_ user: UInt32, _ isTalking: Bool, context: UInt32) async {
+        if isTalking {
+            talkHangover.started(user)
+            await session.setTalking(user, true, context: context)
+            return
+        }
+        talkHangover.ended(user)
+        guard talkEndTask == nil else { return }
+        talkEndTask = Task { [weak self] in
+            while let deadline = await self?.nextTalkEndOrFinish() {
+                do { try await Task.sleep(until: deadline, clock: .continuous) } catch { return }
+                await self?.applyDueTalkEnds()
+            }
+        }
+    }
+
+    private func applyDueTalkEnds() async {
+        for user in talkHangover.due() {
+            await session.setTalking(user, false)
+        }
+    }
+
+    /// Next pending end; without one the end task is done (in one step,
+    /// so that no end gets lost in between).
+    private func nextTalkEndOrFinish() -> ContinuousClock.Instant? {
+        guard let deadline = talkHangover.nextDeadline else {
+            talkEndTask = nil
+            return nil
+        }
+        return deadline
     }
 
     private func startPinging() {
