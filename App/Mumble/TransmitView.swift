@@ -4,6 +4,7 @@
 import MumbleKit
 import SwiftUI
 import UIKit
+import UIKit.UIGestureRecognizerSubclass
 
 /// Transmit bar at the bottom: mode, level, push-to-talk button, mute/deafen.
 struct TransmitPanel: View {
@@ -71,7 +72,7 @@ private struct PushToTalkButton: View {
         .overlay {
             // UIKit touch handling: the panel sits in the list's safe area,
             // where SwiftUI gestures only start after the scroll view's
-            // touch delay. A gesture recognizer gets the touch at once.
+            // touch delay. `TouchDownArea` gets the touch at once.
             TouchDownArea { pressed in
                 if pressed {
                     if isPTT && enabled { model.setPushToTalk(true) }
@@ -110,14 +111,10 @@ private struct TouchDownArea: UIViewRepresentable {
         let view = UIView()
         view.backgroundColor = .clear
         view.isAccessibilityElement = false
-        let recognizer = UILongPressGestureRecognizer(target: context.coordinator,
-                                                      action: #selector(Coordinator.handle(_:)))
-        recognizer.minimumPressDuration = 0
-        recognizer.allowableMovement = .greatestFiniteMagnitude
-        recognizer.cancelsTouchesInView = false
-        recognizer.delaysTouchesBegan = false
-        recognizer.delegate = context.coordinator
-        view.addGestureRecognizer(recognizer)
+        let coordinator = context.coordinator
+        view.addGestureRecognizer(TouchDownRecognizer { [weak coordinator] pressed in
+            coordinator?.setPressed(pressed)
+        })
         return view
     }
 
@@ -128,38 +125,78 @@ private struct TouchDownArea: UIViewRepresentable {
     /// Removed while held (e.g. the panel disappears on a connection
     /// loss): the recognizer reports no end any more, so release here.
     static func dismantleUIView(_ uiView: UIView, coordinator: Coordinator) {
-        coordinator.release()
+        coordinator.setPressed(false)
     }
 
-    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+    @MainActor
+    final class Coordinator {
         var onChange: (Bool) -> Void
         private var pressed = false
 
         init(onChange: @escaping (Bool) -> Void) { self.onChange = onChange }
 
-        @objc func handle(_ recognizer: UILongPressGestureRecognizer) {
-            switch recognizer.state {
-            case .began:
-                guard !pressed else { return }
-                pressed = true
+        func setPressed(_ pressed: Bool) {
+            guard pressed != self.pressed else { return }
+            self.pressed = pressed
+            onChange(pressed)
+        }
+    }
+}
+
+/// Reports the first touch directly from the touch events. A target action
+/// (e.g. of a `UILongPressGestureRecognizer`) comes too late here even
+/// without a minimum duration: the draggable users in the list install a
+/// drag interaction on the surrounding hosting view, and UIKit holds back
+/// the actions of other recognizers until its lift gesture has failed.
+/// Only watches: never recognizes anything itself and never prevents or
+/// delays other recognizers.
+private final class TouchDownRecognizer: UIGestureRecognizer {
+    private let onChange: (Bool) -> Void
+    private var touch: UITouch?
+
+    init(onChange: @escaping (Bool) -> Void) {
+        self.onChange = onChange
+        super.init(target: nil, action: nil)
+        cancelsTouchesInView = false
+        delaysTouchesEnded = false
+    }
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+        for touch in touches {
+            if self.touch == nil {
+                self.touch = touch
                 onChange(true)
-            case .ended, .cancelled, .failed:
-                release()
-            default:
-                break
+            } else {
+                // Further fingers neither press nor release.
+                ignore(touch, for: event)
             }
         }
-
-        func release() {
-            guard pressed else { return }
-            pressed = false
-            onChange(false)
-        }
-
-        /// Never wait for the scroll view or other recognizers.
-        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
-                               shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
     }
+
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) { finish(touches) }
+
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) { finish(touches) }
+
+    private func finish(_ touches: Set<UITouch>) {
+        guard let touch, touches.contains(touch) else { return }
+        release()
+        state = .failed
+    }
+
+    /// Also called when UIKit ends the recognizer without a touch event.
+    override func reset() {
+        super.reset()
+        release()
+    }
+
+    private func release() {
+        guard touch != nil else { return }
+        touch = nil
+        onChange(false)
+    }
+
+    override func canPrevent(_ other: UIGestureRecognizer) -> Bool { false }
+    override func canBePrevented(by other: UIGestureRecognizer) -> Bool { false }
 }
 
 private struct ToggleIconButton: View {
