@@ -24,8 +24,8 @@ the app reconnects by itself with increasing waiting times and restores
 channel and mute/deafen; resumption after calls, Siri and other audio
 apps; transmitting via the headset button, the shortcut "Talk On/Off"
 (Siri, Action button), hold-to-talk with the PTT button of a Bluetooth LE
-hand microphone (GAIA) and optionally via the system
-push-to-talk button of the Push to Talk framework; release
+hand microphone (GAIA) and optionally via the system push-to-talk button
+of the Push to Talk framework; release
 configuration, placeholder icon, privacy manifest and export compliance
 information (`TESTFLIGHT.md`).
 

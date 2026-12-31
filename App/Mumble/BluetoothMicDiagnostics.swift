@@ -7,12 +7,13 @@ import MumbleKit
 import Observation
 import os
 
-/// Diagnostics for Bluetooth LE hand microphones (GAIA): finds the microphone, subscribes to every
-/// notifying characteristic and logs everything that arrives, so that the
-/// way the PTT button is reported can be found out. Speaks the Qualcomm/CSR
-/// GAIA protocol over GATT (`GAIAPacket`). Button changes are decoded with
-/// the same mapping as push to talk (`HandMicrophoneButton`) and logged;
-/// push to talk itself is paused while this screen is open.
+/// Diagnostics for Bluetooth LE hand microphones (GAIA): finds the
+/// microphone, subscribes to every notifying characteristic and logs
+/// everything that arrives, so that the way the PTT button is reported can
+/// be found out. Speaks the Qualcomm/CSR GAIA protocol over GATT
+/// (`GAIAPacket`). Button changes are decoded with the same mapping as push
+/// to talk (`HandMicrophoneButton`) and logged; push to talk itself is
+/// paused while this screen is open.
 @MainActor
 @Observable
 final class BluetoothMicDiagnostics: NSObject {
@@ -137,7 +138,7 @@ final class BluetoothMicDiagnostics: NSObject {
     /// REGISTER_NOTIFICATION for user action, key, AV command, device state
     /// and PIO (all PIOs). The known microphones accept only user action
     /// and PIO (`GAIAPacket.buttonRegistrations`); the others are kept here
-    /// to try other microphones.
+    /// to try other ones.
     func registerEvents() {
         let packets: [[UInt8]] = [
             [0x00, 0x0A, 0x40, 0x01, 0x0B],

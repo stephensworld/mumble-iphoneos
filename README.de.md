@@ -24,8 +24,8 @@ verbindet die App mit wachsender Wartezeit selbst neu und stellt Kanal
 und Stumm/Taub wieder her; Wiederaufnahme nach Anruf, Siri und anderen
 Audio-Apps; Senden per Headset-Taste, Kurzbefehl „Sprechen ein/aus“
 (Siri, Aktionstaste), Halten-zum-Sprechen mit der PTT-Taste eines
-Bluetooth-LE-Handmikrofons (GAIA) und optional über
-die Systemsprechtaste des Push-to-Talk-Frameworks;
+Bluetooth-LE-Handmikrofons (GAIA) und optional über die
+Systemsprechtaste des Push-to-Talk-Frameworks;
 Release-Konfiguration, Platzhalter-Icon, Privacy Manifest und
 Export-Angabe (`TESTFLIGHT.de.md`).
 

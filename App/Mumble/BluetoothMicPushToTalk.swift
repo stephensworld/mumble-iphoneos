@@ -25,10 +25,10 @@ enum BluetoothMicGATT {
     /// press has to be drained quickly.
     static let pollInterval: DispatchTimeInterval = .milliseconds(60)
 
-    /// Name of a hand microphone, or an advertisement with the GAIA service.
+    /// Name of a hand microphone that advertises without the GAIA service,
+    /// or an advertisement with it.
     static func isCandidate(name: String?, advertisesGAIA: Bool) -> Bool {
-        let lower = name?.lowercased() ?? ""
-        return advertisesGAIA || ["cbtalk"].contains { lower.contains($0) }
+        advertisesGAIA || (name?.lowercased().contains("cbtalk") ?? false)
     }
 }
 
@@ -349,8 +349,8 @@ final class BluetoothMicLink: NSObject, @unchecked Sendable {
         send(.status(.connected(Self.name(peripheral))))
         button.reset()
         baselinePending = true
-        // 1102 has no notify property on the known microphones; tried anyway, in
-        // case another microphone has it.
+        // 1102 has no notify property on the known microphones; tried
+        // anyway, in case another one has it.
         peripheral.setNotifyValue(true, for: response)
         peripheral.readValue(for: response)
         if let dataCharacteristic, dataCharacteristic.properties.contains(.read) {
